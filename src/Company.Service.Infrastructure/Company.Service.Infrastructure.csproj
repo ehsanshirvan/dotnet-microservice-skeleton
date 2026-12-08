@@ -10,4 +10,18 @@
   <ItemGroup>
     <ProjectReference Include="../Company.Service.Application/Company.Service.Application.csproj" />
   </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net8.0'">
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="8.0.34" />
+    <PackageReference Include="Oracle.EntityFrameworkCore" Version="8.23.26400" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.15" />
+    <PackageReference Include="Oracle.EntityFrameworkCore" Version="10.23.26400" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net8.0' Or '$(TargetFramework)' == 'net10.0'">
+    <PackageReference Include="Oracle.ManagedDataAccess.Core" Version="23.26.401" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' != 'net8.0' And '$(TargetFramework)' != 'net10.0'">
+    <Compile Remove="Persistence/OraclePersistence.cs" />
+  </ItemGroup>
 </Project>
