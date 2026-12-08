@@ -1,4 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RedisCachingVersion Condition="'$(TargetFramework)' == 'net8.0'">8.0.34</RedisCachingVersion>
+    <RedisCachingVersion Condition="'$(TargetFramework)' == 'net10.0'">10.0.15</RedisCachingVersion>
+    <RedisCachingVersion Condition="'$(TargetFramework)' == 'net11.0'">11.0.0</RedisCachingVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Caching.StackExchangeRedis" Version="$(RedisCachingVersion)" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Company.Service.Application/Company.Service.Application.csproj" />
   </ItemGroup>

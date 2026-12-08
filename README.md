@@ -41,7 +41,7 @@ dotnet build Company.Service.sln -c Release
 dotnet run --project src/Company.Service.Api
 ```
 
-Local builds target .NET 10 by default. With the corresponding SDK selected, pass `-p:SkeletonTargetFramework=net8.0` or `-p:SkeletonTargetFramework=net11.0` to build for the other requested template options. This is not a decision about the eventual Backstage form default. No business endpoints, external integrations, or Backstage YAML are included.
+Local builds target .NET 10 by default. With the corresponding SDK selected, pass `-p:SkeletonTargetFramework=net8.0` or `-p:SkeletonTargetFramework=net11.0` to build for the other requested template options. This is not a decision about the eventual Backstage form default. No business endpoints or Backstage YAML are included. Optional integrations require explicit configuration.
 
 ## Health probes
 
@@ -53,3 +53,9 @@ Responses show the aggregate health status only, without dependency names or dia
 ## OpenAPI documentation
 
 In the Development environment, Swagger UI is at `/swagger/index.html` and the OpenAPI document is at `/swagger/v1/swagger.json`. The `v1` segment identifies the document; it does not set the API's routing or versioning policy. Health probes are not part of the public API document. Swagger is unavailable in other environments.
+
+## Optional Redis cache
+
+The service does not register Redis caching unless explicitly configured. Supply both `ConnectionStrings__Redis` (an externally provided StackExchange.Redis connection string) and `RedisCache__InstanceName` (a key prefix unique to the service and environment, for example `orders:production:`). Keep credentials outside the repository. Do not copy the example prefix unchanged across services.
+
+Resolve the standard `IDistributedCache` from DI in the Infrastructure adapter that implements the consuming use case's port. The Redis cache is a singleton and connects lazily on the first cache operation. Decide cache keys, TTL, and outage behavior per use case; this optional cache is not a readiness dependency. It does not configure Redisson, distributed locks, or persistent application state.

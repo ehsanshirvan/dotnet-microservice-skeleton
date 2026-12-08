@@ -1,5 +1,6 @@
 using Autofac.Extensions.DependencyInjection;
 using Company.Service.Api.Configuration;
+using Company.Service.Infrastructure.Caching;
 using Serilog;
 
 Log.Logger = new LoggerConfiguration()
@@ -16,6 +17,7 @@ try
             context.Configuration,
             context.HostingEnvironment));
 
+    builder.Services.AddServiceRedisCache(builder.Configuration);
     builder.Services.AddHealthChecks();
     if (builder.Environment.IsDevelopment())
     {
