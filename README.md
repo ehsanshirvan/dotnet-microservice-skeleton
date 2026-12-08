@@ -20,6 +20,22 @@ The API should only use infrastructure types to register implementations, not ca
 
 PR review checks ownership and leakage across boundaries, not just project references.
 
+## Logging
+
+The API configures Serilog at the composition root. Application code should depend only on the built-in `Microsoft.Extensions.Logging.ILogger<T>` abstraction; Domain has no logging dependency.
+
+Daily rolling files are written under `src/Company.Service.Api/Logs` by default:
+
+- `application-.log`: non-request application events below Error.
+- `requests-.log`: HTTP request summary events produced by Serilog request logging middleware.
+- `errors-.log`: Error and Fatal events, including exceptions.
+
+Console output receives all events at or above the configured minimum level. File retention defaults to 30 daily files. Configure the minimum level, log directory, and retention through the `Logging` section in `appsettings.json`. The `Logs/` directory is excluded from source control.
+
+Do not write passwords, access tokens, secrets, or sensitive request/response payloads to logs. Request logging records method, path, status code, and elapsed time; it does not capture request or response bodies.
+
+## Build and run
+
 ```sh
 dotnet build Company.Service.sln -c Release
 dotnet run --project src/Company.Service.Api

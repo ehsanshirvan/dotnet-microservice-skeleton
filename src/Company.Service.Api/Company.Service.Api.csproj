@@ -3,4 +3,8 @@
     <ProjectReference Include="../Company.Service.Application/Company.Service.Application.csproj" />
     <ProjectReference Include="../Company.Service.Infrastructure/Company.Service.Infrastructure.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Serilog.AspNetCore" Version="8.0.3" />
+  </ItemGroup>
 </Project>
