@@ -28,7 +28,7 @@ internal static class SerilogConfiguration
 
         var retainedFileCount = int.TryParse(
             configuration["Logging:RetainedFileCountLimit"],
-            out var configuredRetention)
+            out var configuredRetention) && configuredRetention > 0
             ? configuredRetention
             : 30;
 
@@ -44,7 +44,7 @@ internal static class SerilogConfiguration
             .WriteTo.Console(outputTemplate: outputTemplate)
             .WriteTo.Logger(sink => sink
                 .Filter.ByExcluding(IsRequestLog)
-                .Filter.ByExcluding(logEvent => logEvent.Level >= LogEventLevel.Error)
+                .Filter.ByExcluding(IsErrorLog)
                 .WriteTo.File(
                     Path.Combine(logDirectory, "application-.log"),
                     rollingInterval: RollingInterval.Day,
@@ -60,7 +60,7 @@ internal static class SerilogConfiguration
                     shared: true,
                     outputTemplate: outputTemplate))
             .WriteTo.Logger(sink => sink
-                .Filter.ByIncludingOnly(logEvent => logEvent.Level >= LogEventLevel.Error)
+                .Filter.ByIncludingOnly(IsErrorLog)
                 .WriteTo.File(
                     Path.Combine(logDirectory, "errors-.log"),
                     rollingInterval: RollingInterval.Day,
@@ -73,4 +73,7 @@ internal static class SerilogConfiguration
         logEvent.Properties.TryGetValue("SourceContext", out var sourceContext)
         && sourceContext is ScalarValue { Value: string source }
         && source == RequestLoggingSourceContext;
+
+    private static bool IsErrorLog(LogEvent logEvent) =>
+        logEvent.Level >= LogEventLevel.Error || logEvent.Exception is not null;
 }
