@@ -18,13 +18,13 @@ try
 
     app.UseSerilogRequestLogging();
 
-    app.Logger.LogInformation("Application started successfully.");
-
     app.Run();
+    return 0;
 }
 catch (Exception exception)
 {
     Log.Fatal(exception, "Application terminated unexpectedly.");
+    return 1;
 }
 finally
 {
