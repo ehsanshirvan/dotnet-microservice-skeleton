@@ -14,9 +14,12 @@ try
             context.Configuration,
             context.HostingEnvironment));
 
+    builder.Services.AddHealthChecks();
+
     var app = builder.Build();
 
     app.UseSerilogRequestLogging();
+    app.MapServiceHealthChecks();
 
     app.Run();
     return 0;

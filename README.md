@@ -41,4 +41,11 @@ dotnet build Company.Service.sln -c Release
 dotnet run --project src/Company.Service.Api
 ```
 
-Local builds target .NET 10 by default. With the corresponding SDK selected, pass `-p:SkeletonTargetFramework=net8.0` or `-p:SkeletonTargetFramework=net11.0` to build for the other requested template options. This is not a decision about the eventual Backstage form default. No integrations, endpoints, or Backstage YAML are part of this baseline.
+Local builds target .NET 10 by default. With the corresponding SDK selected, pass `-p:SkeletonTargetFramework=net8.0` or `-p:SkeletonTargetFramework=net11.0` to build for the other requested template options. This is not a decision about the eventual Backstage form default. No business endpoints, external integrations, or Backstage YAML are included.
+
+## Health probes
+
+- `/health/live` only checks whether the HTTP process responds. It never runs dependency checks.
+- `/health/ready` runs only checks registered with the `ready` tag. The skeleton has no external dependencies to probe yet, so it reports healthy when the API can respond. Register a `ready` check when a dependency is required to serve traffic.
+
+Responses show the aggregate health status only, without dependency names or diagnostic details. An unhealthy check returns HTTP 503. Keep the probes internal to the deployment rather than forwarding them through a public gateway.
