@@ -1,3 +1,4 @@
+using Autofac.Extensions.DependencyInjection;
 using Company.Service.Api.Configuration;
 using Serilog;
 
@@ -8,6 +9,7 @@ Log.Logger = new LoggerConfiguration()
 try
 {
     var builder = WebApplication.CreateBuilder(args);
+    builder.Host.UseServiceProviderFactory(new AutofacServiceProviderFactory());
 
     builder.Host.UseSerilog((context, _, loggerConfiguration) =>
         loggerConfiguration.ConfigureSerilog(
