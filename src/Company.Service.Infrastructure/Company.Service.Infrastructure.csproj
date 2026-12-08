@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Caching.StackExchangeRedis" Version="$(RedisCachingVersion)" />
+    <PackageReference Include="Microsoft.Extensions.Http.Resilience" Version="11.0.1" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Company.Service.Application/Company.Service.Application.csproj" />
