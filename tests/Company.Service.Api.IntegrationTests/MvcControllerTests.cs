@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Net;
 using System.Net.Http.Json;
+using Asp.Versioning;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -54,10 +55,11 @@ public sealed class MvcControllerTests(WebApplicationFactory<Program> factory)
 }
 
 [ApiController]
-[Route(Path)]
+[ApiVersion(1.0)]
+[Route("api/v{version:apiVersion}/__tests/mvc-probe")]
 public sealed class MvcProbeController : ControllerBase
 {
-    internal const string Path = "__tests/mvc-probe";
+    internal const string Path = "api/v1/__tests/mvc-probe";
 
     [HttpPost]
     public ActionResult<MvcProbeInput> Post(MvcProbeInput input) => Ok(input);

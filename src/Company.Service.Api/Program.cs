@@ -20,10 +20,12 @@ try
     builder.Services.AddServiceRedisCache(builder.Configuration);
     builder.Services.AddHealthChecks();
     builder.Services.AddControllers();
+    builder.Services.AddServiceApiVersioning();
     if (builder.Environment.IsDevelopment())
     {
         builder.Services.AddEndpointsApiExplorer();
         builder.Services.AddSwaggerGen();
+        builder.Services.ConfigureOptions<VersionedSwaggerOptions>();
     }
 
     var app = builder.Build();
