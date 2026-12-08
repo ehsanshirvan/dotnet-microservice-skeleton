@@ -19,6 +19,7 @@ try
 
     builder.Services.AddServiceRedisCache(builder.Configuration);
     builder.Services.AddHealthChecks();
+    builder.Services.AddControllers();
     if (builder.Environment.IsDevelopment())
     {
         builder.Services.AddEndpointsApiExplorer();
@@ -29,6 +30,7 @@ try
 
     app.UseSerilogRequestLogging();
     app.MapServiceHealthChecks();
+    app.MapControllers();
 
     if (app.Environment.IsDevelopment())
         app.MapServiceSwagger();
