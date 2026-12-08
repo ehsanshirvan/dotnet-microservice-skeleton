@@ -17,11 +17,19 @@ try
             context.HostingEnvironment));
 
     builder.Services.AddHealthChecks();
+    if (builder.Environment.IsDevelopment())
+    {
+        builder.Services.AddEndpointsApiExplorer();
+        builder.Services.AddSwaggerGen();
+    }
 
     var app = builder.Build();
 
     app.UseSerilogRequestLogging();
     app.MapServiceHealthChecks();
+
+    if (app.Environment.IsDevelopment())
+        app.MapServiceSwagger();
 
     app.Run();
     return 0;

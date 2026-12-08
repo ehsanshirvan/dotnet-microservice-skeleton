@@ -49,3 +49,7 @@ Local builds target .NET 10 by default. With the corresponding SDK selected, pas
 - `/health/ready` runs only checks registered with the `ready` tag. The skeleton has no external dependencies to probe yet, so it reports healthy when the API can respond. Register a `ready` check when a dependency is required to serve traffic.
 
 Responses show the aggregate health status only, without dependency names or diagnostic details. An unhealthy check returns HTTP 503. Keep the probes internal to the deployment rather than forwarding them through a public gateway.
+
+## OpenAPI documentation
+
+In the Development environment, Swagger UI is at `/swagger/index.html` and the OpenAPI document is at `/swagger/v1/swagger.json`. The `v1` segment identifies the document; it does not set the API's routing or versioning policy. Health probes are not part of the public API document. Swagger is unavailable in other environments.
