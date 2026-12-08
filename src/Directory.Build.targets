@@ -1,0 +1,19 @@
+<Project>
+  <PropertyGroup>
+    <_DomainProject>$([System.IO.Path]::Combine('$(MSBuildThisFileDirectory)', 'Company.Service.Domain', 'Company.Service.Domain.csproj'))</_DomainProject>
+    <_ApplicationProject>$([System.IO.Path]::Combine('$(MSBuildThisFileDirectory)', 'Company.Service.Application', 'Company.Service.Application.csproj'))</_ApplicationProject>
+    <_InfrastructureProject>$([System.IO.Path]::Combine('$(MSBuildThisFileDirectory)', 'Company.Service.Infrastructure', 'Company.Service.Infrastructure.csproj'))</_InfrastructureProject>
+  </PropertyGroup>
+
+  <Target Name="ValidateCleanArchitecture" BeforeTargets="PrepareForBuild">
+    <ItemGroup>
+      <_AllowedProject Include="$(_DomainProject)" Condition="'$(MSBuildProjectFullPath)' == '$(_ApplicationProject)' Or '$(MSBuildProjectFullPath)' == '$(_InfrastructureProject)'" />
+      <_AllowedProject Include="$(_ApplicationProject)" Condition="'$(MSBuildProjectFullPath)' == '$(_InfrastructureProject)' Or '$(MSBuildProjectName)' == 'Company.Service.Api'" />
+      <_AllowedProject Include="$(_InfrastructureProject)" Condition="'$(MSBuildProjectName)' == 'Company.Service.Api'" />
+      <_ForbiddenProject Include="@(ProjectReference)" />
+      <_ForbiddenProject Remove="@(_AllowedProject)" MatchOnMetadata="FullPath" MatchOnMetadataOptions="PathLike" />
+    </ItemGroup>
+    <Error Code="CLEAN001" Condition="'@(_ForbiddenProject)' != ''"
+           Text="$(MSBuildProjectName) cannot reference %(_ForbiddenProject.Identity). See README.md for the allowed layer dependencies." />
+  </Target>
+</Project>
