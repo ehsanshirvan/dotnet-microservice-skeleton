@@ -61,3 +61,9 @@ In Development, Swagger UI is at `/swagger/index.html` and offers a separate doc
 The service does not register Redis caching unless explicitly configured. Supply both `ConnectionStrings__Redis` (an externally provided StackExchange.Redis connection string) and `RedisCache__InstanceName` (a key prefix unique to the service and environment, for example `orders:production:`). Use a connection string with at least one endpoint. Its syntax is checked at startup without contacting Redis. Keep credentials outside the repository. Do not copy the example prefix unchanged across services.
 
 Resolve the standard `IDistributedCache` from DI in the Infrastructure adapter that implements the consuming use case's port. The Redis cache is a singleton and connects lazily on the first cache operation. Decide cache keys, TTL, and outage behavior per use case; this optional cache is not a readiness dependency. It does not configure Redisson, distributed locks, or persistent application state.
+
+## Request validation
+
+The API registers public FluentValidation validators from its own assembly. For a request DTO, define an `AbstractValidator<TRequest>` alongside the API feature and inject `IValidator<TRequest>` into its controller. Call `ValidateAsync(request, cancellationToken)` before invoking the use case. If validation fails, add the field errors to `ModelState` and return `ValidationProblem(ModelState)` for the standard HTTP 400 response. MVC's automatic model-binding validation is unchanged.
+
+This does not require MediatR or register validators from other projects. If a use case needs independent validation, register its validators where that use case is composed and run those rules once at the application boundary.

@@ -1,6 +1,7 @@
 using Autofac.Extensions.DependencyInjection;
 using Company.Service.Api.Configuration;
 using Company.Service.Infrastructure.Caching;
+using FluentValidation;
 using Serilog;
 
 Log.Logger = new LoggerConfiguration()
@@ -19,6 +20,7 @@ try
 
     builder.Services.AddServiceRedisCache(builder.Configuration);
     builder.Services.AddHealthChecks();
+    builder.Services.AddValidatorsFromAssemblyContaining<Program>();
     builder.Services.AddControllers();
     builder.Services.AddServiceApiVersioning();
     if (builder.Environment.IsDevelopment())
