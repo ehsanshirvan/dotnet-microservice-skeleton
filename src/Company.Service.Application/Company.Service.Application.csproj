@@ -2,4 +2,10 @@
   <ItemGroup>
     <ProjectReference Include="../Company.Service.Domain/Company.Service.Domain.csproj" />
   </ItemGroup>
+  <ItemGroup Condition="'$(EnableCqrs)' == 'true'">
+    <PackageReference Include="MediatR" Version="15.0.0" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(EnableCqrs)' != 'true'">
+    <Compile Remove="CqrsHandlerAssembly.cs" />
+  </ItemGroup>
 </Project>

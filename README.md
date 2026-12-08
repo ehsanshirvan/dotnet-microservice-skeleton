@@ -85,3 +85,19 @@ In Infrastructure, call `AddServiceHttpResilience(totalTimeout, attemptTimeout, 
 Set the overall handler deadline and per-attempt timeout explicitly (10 ms minimum, one day maximum, attempt no longer than total). Set the number of retries (use 0 for timeouts only) and a base delay from zero up to the total budget. Retries use exponential backoff with jitter and respect `Retry-After` when supplied, within the overall deadline. The Microsoft HTTP transient-failure policy applies only to GET, HEAD, OPTIONS and TRACE; all other methods, including custom methods, are not retried. Use realistic budgets based on the downstream contract rather than treating the accepted bounds as recommendations.
 
 The module sets the opted-in client's `HttpClient.Timeout` to infinite so it does not compete with the Polly handler budget; do not layer another handler or override this timeout unintentionally. Pass the caller's cancellation token and apply cancellation or a separate budget when reading the response body. There is no implicit circuit breaker, rate limit, or fallback.
+
+## Optional CQRS
+
+CQRS is disabled by default; the default build does not restore or include MediatR.
+Build the solution with `dotnet build Company.Service.sln -p:EnableCqrs=true` to opt in.
+Use the same property when running tests or publishing the opted-in service. This is a
+build-time choice, not a setting in `appsettings.json`. A future Backstage template can
+set this property from the generated service's CQRS choice. Use separate, clean publish
+output directories when comparing builds with different choices.
+
+When enabled, the API registers MediatR and discovers request handlers in Application.
+Add actual commands, queries, and handlers there; keep Domain independent of MediatR.
+There are no sample handlers or additional pipeline behaviors in production.
+If your approved license requires a license key, supply it at runtime through the vendor's
+`MEDIATR_LICENSE_KEY` environment variable via your deployment's secret management. Do not
+put keys in source control.

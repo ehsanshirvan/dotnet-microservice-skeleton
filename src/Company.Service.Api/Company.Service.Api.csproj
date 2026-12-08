@@ -4,6 +4,10 @@
     <ProjectReference Include="../Company.Service.Infrastructure/Company.Service.Infrastructure.csproj" />
   </ItemGroup>
 
+  <PropertyGroup Condition="'$(EnableCqrs)' == 'true'">
+    <DefineConstants>$(DefineConstants);ENABLE_CQRS</DefineConstants>
+  </PropertyGroup>
+
   <PropertyGroup>
     <ApiVersioningVersion Condition="'$(TargetFramework)' == 'net8.0'">8.1.1</ApiVersioningVersion>
     <ApiVersioningVersion Condition="'$(TargetFramework)' != 'net8.0'">10.2.1</ApiVersioningVersion>
