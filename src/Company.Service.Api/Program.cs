@@ -20,6 +20,7 @@ try
 
     builder.Services.AddServiceRedisCache(builder.Configuration);
     builder.Services.AddHealthChecks();
+    builder.Services.AddAutoMapper(static _ => { }, typeof(Program).Assembly);
     builder.Services.AddValidatorsFromAssemblyContaining<Program>();
     builder.Services.AddControllers().AddNewtonsoftJson();
     builder.Services.AddServiceApiVersioning();

@@ -72,6 +72,12 @@ This does not require MediatR or register validators from other projects. If a u
 
 MVC controllers use Newtonsoft.Json for request and response JSON with the framework's default settings. The Minimal API JSON settings are unchanged. Development Swagger uses Newtonsoft.Json contracts to document controller DTOs.
 
+## API DTO mapping
+
+The API registers AutoMapper and discovers profiles in its own assembly. Put a profile next to the controller contracts it maps, inject `IMapper` where the mapping is used, and test the configuration and the resulting DTO. Domain and Application do not depend on AutoMapper for HTTP contracts.
+
+When a license key is required, provide `AUTOMAPPER_LICENSE_KEY` through the approved deployment secret mechanism. Do not commit the key. See [AutoMapper license configuration](https://docs.automapper.io/en/v17.0.0/License-configuration.html).
+
 ## Optional outbound HTTP resilience
 
 In Infrastructure, call `AddServiceHttpResilience(totalTimeout, attemptTimeout, maxRetries, retryDelay)` on the named or typed `IHttpClientBuilder` for a specific downstream dependency (namespace `Company.Service.Infrastructure.Http`). The API composition root can call that feature's registration. No clients or global handlers are registered by the skeleton.
