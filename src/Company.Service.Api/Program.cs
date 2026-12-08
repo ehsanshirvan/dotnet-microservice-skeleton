@@ -1,4 +1,32 @@
-var builder = WebApplication.CreateBuilder(args);
-var app = builder.Build();
+using Company.Service.Api.Configuration;
+using Serilog;
 
-app.Run();
+Log.Logger = new LoggerConfiguration()
+    .WriteTo.Console()
+    .CreateBootstrapLogger();
+
+try
+{
+    var builder = WebApplication.CreateBuilder(args);
+
+    builder.Host.UseSerilog((context, _, loggerConfiguration) =>
+        loggerConfiguration.ConfigureSerilog(
+            context.Configuration,
+            context.HostingEnvironment));
+
+    var app = builder.Build();
+
+    app.UseSerilogRequestLogging();
+
+    app.Logger.LogInformation("Application started successfully.");
+
+    app.Run();
+}
+catch (Exception exception)
+{
+    Log.Fatal(exception, "Application terminated unexpectedly.");
+}
+finally
+{
+    Log.CloseAndFlush();
+}
