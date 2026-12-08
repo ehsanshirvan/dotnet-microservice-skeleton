@@ -11,6 +11,15 @@ Four service layers. A project may directly reference only the layers in this ta
 
 The API should only use infrastructure types to register implementations, not call them directly from endpoints. `Program.cs` stays small: keep implementation and configuration details in the layer that owns them. The build rejects disallowed project references with `CLEAN001`; it does not inspect method calls or NuGet dependencies. Check those, focused tests, and unintended scope changes in PR review.
 
+## Where new types belong
+
+- **Interfaces:** Put an interface next to the code that needs it. A use case's port, such as `IOrderRepository`, belongs in `Application`; its implementation belongs in `Infrastructure`. Put an interface in `Domain` only when it expresses a domain rule.
+- **DTOs:** HTTP request and response types belong in `Api`. Use-case inputs and outputs belong in `Application`. Map between them at the API boundary when the contracts need to evolve separately. Do not duplicate identical types just to satisfy a folder structure.
+- **Persistence:** Put database implementations, `DbContext`, mappings and migrations under `Infrastructure/Persistence` when they are introduced. A separate persistence project is warranted only when it has a concrete need to build, ship, or be selected independently.
+- **Shared code:** Do not create a catch-all `Common` or `Shared` layer. Keep a type with its owner even if several layers use it. If independent services need to share a public contract, evaluate a small, explicitly versioned `Contracts` project separately.
+
+PR review checks ownership and leakage across boundaries, not just project references.
+
 ```sh
 dotnet build Company.Service.sln -c Release
 dotnet run --project src/Company.Service.Api
