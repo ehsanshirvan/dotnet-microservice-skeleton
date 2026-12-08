@@ -50,9 +50,11 @@ Local builds target .NET 10 by default. With the corresponding SDK selected, pas
 
 Responses show the aggregate health status only, without dependency names or diagnostic details. An unhealthy check returns HTTP 503. Keep the probes internal to the deployment rather than forwarding them through a public gateway.
 
-## OpenAPI documentation
+## API versioning and OpenAPI
 
-In the Development environment, Swagger UI is at `/swagger/index.html` and the OpenAPI document is at `/swagger/v1/swagger.json`. The `v1` segment identifies the document; it does not set the API's routing or versioning policy. Health probes are not part of the public API document. Swagger is unavailable in other environments.
+Business controllers declare their supported versions and use an explicit URL segment, for example `/api/v1/<resource>`. Use the route pattern `api/v{version:apiVersion}/<resource>` together with `[ApiVersion]` and, when actions differ by version, `[MapToApiVersion]`. Missing or unsupported URL versions do not select a default version. The health probe routes remain unversioned.
+
+In Development, Swagger UI is at `/swagger/index.html` and offers a separate document per discovered API version, such as `/swagger/v1/swagger.json`. Document paths contain the resolved version segment. Health probes are not part of these documents. Swagger is unavailable in other environments.
 
 ## Optional Redis cache
 
