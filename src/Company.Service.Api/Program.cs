@@ -21,12 +21,13 @@ try
     builder.Services.AddServiceRedisCache(builder.Configuration);
     builder.Services.AddHealthChecks();
     builder.Services.AddValidatorsFromAssemblyContaining<Program>();
-    builder.Services.AddControllers();
+    builder.Services.AddControllers().AddNewtonsoftJson();
     builder.Services.AddServiceApiVersioning();
     if (builder.Environment.IsDevelopment())
     {
         builder.Services.AddEndpointsApiExplorer();
         builder.Services.AddSwaggerGen();
+        builder.Services.AddSwaggerGenNewtonsoftSupport();
         builder.Services.ConfigureOptions<VersionedSwaggerOptions>();
     }
 

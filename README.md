@@ -67,3 +67,7 @@ Resolve the standard `IDistributedCache` from DI in the Infrastructure adapter t
 The API registers public FluentValidation validators from its own assembly. For a request DTO, define an `AbstractValidator<TRequest>` alongside the API feature and inject `IValidator<TRequest>` into its controller. Call `ValidateAsync(request, cancellationToken)` before invoking the use case. If validation fails, add the field errors to `ModelState` and return `ValidationProblem(ModelState)` for the standard HTTP 400 response. MVC's automatic model-binding validation is unchanged.
 
 This does not require MediatR or register validators from other projects. If a use case needs independent validation, register its validators where that use case is composed and run those rules once at the application boundary.
+
+## Controller JSON
+
+MVC controllers use Newtonsoft.Json for request and response JSON with the framework's default settings. The Minimal API JSON settings are unchanged. Development Swagger uses Newtonsoft.Json contracts to document controller DTOs.
