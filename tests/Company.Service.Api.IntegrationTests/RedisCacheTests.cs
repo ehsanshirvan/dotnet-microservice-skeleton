@@ -46,7 +46,10 @@ public sealed class RedisCacheTests(WebApplicationFactory<Program> factory)
 
         Assert.IsType<RedisCache>(cache);
         Assert.Same(cache, services.GetRequiredService<IDistributedCache>());
-        Assert.Equal(connection, options.Configuration);
+        var redisOptions = Assert.IsType<StackExchange.Redis.ConfigurationOptions>(options.ConfigurationOptions);
+        var endpoint = Assert.IsType<System.Net.DnsEndPoint>(Assert.Single(redisOptions.EndPoints));
+        Assert.Equal("redis.example.invalid", endpoint.Host);
+        Assert.Equal(6379, endpoint.Port);
         Assert.Equal(prefix, options.InstanceName);
     }
 
@@ -67,5 +70,23 @@ public sealed class RedisCacheTests(WebApplicationFactory<Program> factory)
             () => new ServiceCollection().AddServiceRedisCache(configuration));
 
         Assert.Contains("Configure both ConnectionStrings:Redis and RedisCache:InstanceName", exception.Message);
+    }
+    [Theory]
+    [InlineData("redis.example.invalid:6379,password=example-only-secret,not-a-valid-option=1")]
+    [InlineData("password=example-only-secret")]
+    public void RejectsMalformedOrEndpointFreeSettingsWithoutLeakingCredentials(string connectionString)
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(
+            new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:Redis"] = connectionString,
+                ["RedisCache:InstanceName"] = "integration-test:"
+            }).Build();
+
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => new ServiceCollection().AddServiceRedisCache(configuration));
+
+        Assert.Contains("must be a valid Redis connection string with an endpoint", exception.Message);
+        Assert.DoesNotContain("example-only-secret", exception.ToString());
     }
 }

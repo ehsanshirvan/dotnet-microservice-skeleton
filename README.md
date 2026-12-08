@@ -56,6 +56,6 @@ In the Development environment, Swagger UI is at `/swagger/index.html` and the O
 
 ## Optional Redis cache
 
-The service does not register Redis caching unless explicitly configured. Supply both `ConnectionStrings__Redis` (an externally provided StackExchange.Redis connection string) and `RedisCache__InstanceName` (a key prefix unique to the service and environment, for example `orders:production:`). Keep credentials outside the repository. Do not copy the example prefix unchanged across services.
+The service does not register Redis caching unless explicitly configured. Supply both `ConnectionStrings__Redis` (an externally provided StackExchange.Redis connection string) and `RedisCache__InstanceName` (a key prefix unique to the service and environment, for example `orders:production:`). Use a connection string with at least one endpoint. Its syntax is checked at startup without contacting Redis. Keep credentials outside the repository. Do not copy the example prefix unchanged across services.
 
 Resolve the standard `IDistributedCache` from DI in the Infrastructure adapter that implements the consuming use case's port. The Redis cache is a singleton and connects lazily on the first cache operation. Decide cache keys, TTL, and outage behavior per use case; this optional cache is not a readiness dependency. It does not configure Redisson, distributed locks, or persistent application state.
