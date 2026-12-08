@@ -71,3 +71,11 @@ This does not require MediatR or register validators from other projects. If a u
 ## Controller JSON
 
 MVC controllers use Newtonsoft.Json for request and response JSON with the framework's default settings. The Minimal API JSON settings are unchanged. Development Swagger uses Newtonsoft.Json contracts to document controller DTOs.
+
+## Optional outbound HTTP resilience
+
+In Infrastructure, call `AddServiceHttpResilience(totalTimeout, attemptTimeout, maxRetries, retryDelay)` on the named or typed `IHttpClientBuilder` for a specific downstream dependency (namespace `Company.Service.Infrastructure.Http`). The API composition root can call that feature's registration. No clients or global handlers are registered by the skeleton.
+
+Set the overall handler deadline and per-attempt timeout explicitly (10 ms minimum, one day maximum, attempt no longer than total). Set the number of retries (use 0 for timeouts only) and a base delay from zero up to the total budget. Retries use exponential backoff with jitter and respect `Retry-After` when supplied, within the overall deadline. The Microsoft HTTP transient-failure policy applies only to GET, HEAD, OPTIONS and TRACE; all other methods, including custom methods, are not retried. Use realistic budgets based on the downstream contract rather than treating the accepted bounds as recommendations.
+
+The module sets the opted-in client's `HttpClient.Timeout` to infinite so it does not compete with the Polly handler budget; do not layer another handler or override this timeout unintentionally. Pass the caller's cancellation token and apply cancellation or a separate budget when reading the response body. There is no implicit circuit breaker, rate limit, or fallback.
