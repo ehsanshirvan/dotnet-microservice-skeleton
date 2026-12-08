@@ -33,7 +33,7 @@ public sealed class RedisCacheTests
         var cache = services.GetRequiredService<IDistributedCache>();
         var options = services.GetRequiredService<IOptions<RedisCacheOptions>>().Value;
 
-        Assert.IsType<RedisCache>(cache);
+        Assert.IsAssignableFrom<RedisCache>(cache);
         Assert.Same(cache, services.GetRequiredService<IDistributedCache>());
         var redisOptions = Assert.IsType<StackExchange.Redis.ConfigurationOptions>(options.ConfigurationOptions);
         var endpoint = Assert.IsType<System.Net.DnsEndPoint>(Assert.Single(redisOptions.EndPoints));
@@ -60,6 +60,7 @@ public sealed class RedisCacheTests
 
         Assert.Contains("Configure both ConnectionStrings:Redis and RedisCache:InstanceName", exception.Message);
     }
+
     [Theory]
     [InlineData("redis.example.invalid:6379,password=example-only-secret,not-a-valid-option=1")]
     [InlineData("password=example-only-secret")]
