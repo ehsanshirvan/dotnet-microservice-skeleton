@@ -7,6 +7,8 @@ using Xunit;
 
 namespace Company.Service.Api.IntegrationTests;
 
+// API host startup uses Serilog’s process-wide bootstrap logger.
+[Collection("API host")]
 public sealed class HealthCheckTests(WebApplicationFactory<Program> factory)
     : IClassFixture<WebApplicationFactory<Program>>
 {
