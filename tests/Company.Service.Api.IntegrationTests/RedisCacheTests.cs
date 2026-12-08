@@ -10,19 +10,13 @@ using Xunit;
 namespace Company.Service.Api.IntegrationTests;
 
 [Collection("API host")]
-public sealed class RedisCacheTests(WebApplicationFactory<Program> factory)
-    : IClassFixture<WebApplicationFactory<Program>>
+public sealed class RedisCacheTests
 {
     [Fact]
     public void NoRedisSettingsLeaveCacheUnregistered()
     {
-        using var testFactory = factory.WithWebHostBuilder(builder =>
-            builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(
-                new Dictionary<string, string?>
-                {
-                    ["ConnectionStrings:Redis"] = null,
-                    ["RedisCache:InstanceName"] = null
-                })));
+        using var environment = new RedisTestEnvironment(null, null);
+        using var testFactory = new WebApplicationFactory<Program>();
 
         Assert.Null(testFactory.Services.GetService<IDistributedCache>());
     }
@@ -32,13 +26,8 @@ public sealed class RedisCacheTests(WebApplicationFactory<Program> factory)
     {
         const string connection = "redis.example.invalid:6379";
         const string prefix = "integration-test:";
-        using var testFactory = factory.WithWebHostBuilder(builder =>
-            builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(
-                new Dictionary<string, string?>
-                {
-                    ["ConnectionStrings:Redis"] = connection,
-                    ["RedisCache:InstanceName"] = prefix
-                })));
+        using var environment = new RedisTestEnvironment(connection, prefix);
+        using var testFactory = new WebApplicationFactory<Program>();
 
         var services = testFactory.Services;
         var cache = services.GetRequiredService<IDistributedCache>();
@@ -88,5 +77,26 @@ public sealed class RedisCacheTests(WebApplicationFactory<Program> factory)
 
         Assert.Contains("must be a valid Redis connection string with an endpoint", exception.Message);
         Assert.DoesNotContain("example-only-secret", exception.ToString());
+    }
+    // These are startup settings read by the top-level WebApplication builder.
+    // The API host xUnit collection serializes all tests that start this process-wide host.
+    private sealed class RedisTestEnvironment : IDisposable
+    {
+        private const string ConnectionKey = "ConnectionStrings__Redis";
+        private const string PrefixKey = "RedisCache__InstanceName";
+        private readonly string? originalConnection = Environment.GetEnvironmentVariable(ConnectionKey);
+        private readonly string? originalPrefix = Environment.GetEnvironmentVariable(PrefixKey);
+
+        public RedisTestEnvironment(string? connection, string? prefix)
+        {
+            Environment.SetEnvironmentVariable(ConnectionKey, connection);
+            Environment.SetEnvironmentVariable(PrefixKey, prefix);
+        }
+
+        public void Dispose()
+        {
+            Environment.SetEnvironmentVariable(ConnectionKey, originalConnection);
+            Environment.SetEnvironmentVariable(PrefixKey, originalPrefix);
+        }
     }
 }
