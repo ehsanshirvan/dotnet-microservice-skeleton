@@ -22,6 +22,10 @@ try
     builder.Services.AddHealthChecks();
     builder.Services.AddAutoMapper(static _ => { }, typeof(Program).Assembly);
     builder.Services.AddValidatorsFromAssemblyContaining<Program>();
+#if ENABLE_CQRS
+    builder.Services.AddMediatR(options =>
+        options.RegisterServicesFromAssembly(typeof(Company.Service.Application.CqrsHandlerAssembly).Assembly));
+#endif
     builder.Services.AddControllers().AddNewtonsoftJson();
     builder.Services.AddServiceApiVersioning();
     if (builder.Environment.IsDevelopment())

@@ -1,6 +1,7 @@
 <Project>
   <PropertyGroup>
     <SkeletonTargetFramework Condition="'$(SkeletonTargetFramework)' == ''">net10.0</SkeletonTargetFramework>
+    <EnableCqrs Condition="'$(EnableCqrs)' == ''">false</EnableCqrs>
     <TargetFramework>$(SkeletonTargetFramework)</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
