@@ -2,6 +2,7 @@
   <ItemGroup>
     <ProjectReference Include="../Company.Service.Application/Company.Service.Application.csproj" />
     <ProjectReference Include="../Company.Service.Infrastructure/Company.Service.Infrastructure.csproj" />
+    <InternalsVisibleTo Include="Company.Service.Api.IntegrationTests" />
   </ItemGroup>
 
   <PropertyGroup Condition="'$(EnableCqrs)' == 'true'">
