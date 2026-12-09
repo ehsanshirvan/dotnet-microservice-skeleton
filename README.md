@@ -101,3 +101,33 @@ There are no sample handlers or additional pipeline behaviors in production.
 If your approved license requires a license key, supply it at runtime through the vendor's
 `MEDIATR_LICENSE_KEY` environment variable via your deployment's secret management. Do not
 put keys in source control.
+
+## Optional inbound rate limiting
+
+Each service can define named fixed-window policies in its own `appsettings.json`.
+For example (illustrative values only):
+
+```json
+{
+  "RateLimiting": {
+    "Policies": {
+      "orders-read": { "PermitLimit": 100, "WindowSeconds": 60 }
+    }
+  }
+}
+```
+
+Invalid or incomplete policy values fail startup with the configuration key.
+Both values must be positive integers. Apply a configured policy explicitly with
+`[EnableRateLimiting("orders-read")]` on a controller or action (or
+`.RequireRateLimiting("orders-read")` on an endpoint). There is no global policy
+or default quota, and health and Swagger are not rate limited by the skeleton.
+The name used on an endpoint must match a configured policy. An unknown policy
+fails the request instead of letting it through without a limit.
+One policy shares its budget across all requests to endpoints that opt into that
+policy on the same instance; it is not partitioned by caller, tenant, or IP.
+
+Each instance counts independently in memory. Excess requests are rejected without
+queuing with HTTP 429 and a `Retry-After` header when the limiter supplies an
+estimate. Changes to policy settings require a process restart, which also resets
+the instance's counters.

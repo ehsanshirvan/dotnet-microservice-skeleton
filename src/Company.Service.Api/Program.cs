@@ -20,6 +20,7 @@ try
 
     builder.Services.AddServiceRedisCache(builder.Configuration);
     builder.Services.AddHealthChecks();
+    builder.Services.AddServiceRateLimiting(builder.Configuration);
     builder.Services.AddAutoMapper(static _ => { }, typeof(Program).Assembly);
     builder.Services.AddValidatorsFromAssemblyContaining<Program>();
 #if ENABLE_CQRS
@@ -39,6 +40,8 @@ try
     var app = builder.Build();
 
     app.UseSerilogRequestLogging();
+    app.UseRouting();
+    app.UseRateLimiter();
     app.MapServiceHealthChecks();
     app.MapControllers();
 
