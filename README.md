@@ -41,7 +41,7 @@ dotnet build Company.Service.sln -c Release
 dotnet run --project src/Company.Service.Api
 ```
 
-Local builds target .NET 10 by default. With the corresponding SDK selected, pass `-p:SkeletonTargetFramework=net8.0` or `-p:SkeletonTargetFramework=net11.0` to build for the other requested template options. This is not a decision about the eventual Backstage form default. No business endpoints or Backstage YAML are included. Optional integrations require explicit configuration.
+Local builds target .NET 10 by default. This repository uses Git SHA-256; build its source checkout with .NET SDK 11.0.100, then run tests against the selected .NET 8, 10 or 11 runtime (including ASP.NET Core). Older SDKs can fail Git object-format or SourceLink checks. Use `-p:SkeletonTargetFramework=net8.0` or `-p:SkeletonTargetFramework=net11.0` to select the other targets. The project default is unchanged and does not decide the Backstage form default. No business endpoints or Backstage YAML are included.
 
 ## Health probes
 
@@ -78,13 +78,69 @@ The API registers AutoMapper and discovers profiles in its own assembly. Put a p
 
 When a license key is required, provide `AUTOMAPPER_LICENSE_KEY` through the approved deployment secret mechanism. Do not commit the key. See [AutoMapper license configuration](https://docs.automapper.io/en/v17.0.0/License-configuration.html).
 
-## Optional outbound HTTP resilience
+## Outbound HTTP and resilience
 
-In Infrastructure, call `AddServiceHttpResilience(totalTimeout, attemptTimeout, maxRetries, retryDelay)` on the named or typed `IHttpClientBuilder` for a specific downstream dependency (namespace `Company.Service.Infrastructure.Http`). The API composition root can call that feature's registration. No clients or global handlers are registered by the skeleton.
+1. Define the interface used by the use case in Application. Implement it in Infrastructure as a concrete class with one public constructor taking exactly one `HttpClient` (DI can supply other parameters).
+2. Implement `IExternalService` and apply `[ExternalService(typeof(IYourPort), "your-service")]` to the implementation. Use a unique contract and case-insensitively unique service name using ASCII letters, digits, hyphens or underscores.
+3. Add that client's `ExternalHttp:Clients:<service-name>:BaseUrl`. Use a valid absolute HTTP(S) URL with no credentials, query, or fragment; the registrar appends an ending slash if needed. Send relative resource paths without a leading slash to preserve any base path. Inject the interface, not the class or `IHttpClientFactory`.
+4. The composition root already scans Infrastructure. If adapters move to another explicitly owned assembly, list that assembly in the same `AddExternalServices` call. Do not separately register typed implementations, call `AddHttpClient`, apply retry elsewhere, or retain transient typed clients in singletons.
 
-Set the overall handler deadline and per-attempt timeout explicitly (10 ms minimum, one day maximum, attempt no longer than total). Set the number of retries (use 0 for timeouts only) and a base delay from zero up to the total budget. Retries use exponential backoff with jitter and respect `Retry-After` when supplied, within the overall deadline. The Microsoft HTTP transient-failure policy applies only to GET, HEAD, OPTIONS and TRACE; all other methods, including custom methods, are not retried. Use realistic budgets based on the downstream contract rather than treating the accepted bounds as recommendations.
+Every discovered client has one named `IHttpClientFactory` registration linked to a transient typed client. There are no sample clients in production, no global handler and no network calls during registration. If no adapter is defined, leave `ExternalHttp:Clients` empty.
 
-The module sets the opted-in client's `HttpClient.Timeout` to infinite so it does not compete with the Polly handler budget; do not layer another handler or override this timeout unintentionally. Pass the caller's cancellation token and apply cancellation or a separate budget when reading the response body. There is no implicit circuit breaker, rate limit, or fallback.
+Example service settings (illustrative only; do not copy this endpoint into a real service):
+
+```json
+{
+  "ExternalHttp": {
+    "Default": {
+      "MaxRetryAttempts": 3,
+      "RetryDelay": "00:00:02",
+      "BackoffType": "Exponential",
+      "UseJitter": true,
+      "AttemptTimeout": "00:00:10",
+      "TotalTimeout": "00:00:30",
+      "FailureRatio": 0.1,
+      "MinimumThroughput": 100,
+      "SamplingDuration": "00:00:30",
+      "BreakDuration": "00:00:05",
+      "PermitLimit": 1000
+    },
+    "Clients": {
+      "your-service": {
+        "BaseUrl": "https://service.example.invalid/api/",
+        "Resilience": { "MaxRetryAttempts": 1, "BackoffType": "Linear" }
+      }
+    }
+  }
+}
+```
+
+The skeleton ships the full baseline in the API's `appsettings.json`; every default value must be provided. Absent overrides inherit the effective service-wide default. Backoff types: `Constant`, `Linear`, `Exponential`. Durations use the .NET `TimeSpan` format. A client with `"OptOut": true` cannot also specify a `Resilience` override; it bypasses all Polly strategies and keeps a finite `HttpClient.Timeout` equal to the global total timeout. A client with `MaxRetryAttempts: 0` skips retries but retains its limiter, breaker and timeout strategies.
+
+The single pipeline orders total timeout → concurrency limiter (no queue) → retry → circuit breaker → attempt timeout. The limiter covers the whole logical call, including retry waits; breaker state counts attempts and is scoped to the client's unique name, even if another client shares the origin. Only GET, HEAD, OPTIONS and TRACE can retry; other methods (including custom ones) are never retried. The native HTTP predicates handle transient failures (including 408, 429, 5xx and selected transport/timeout exceptions), and `Retry-After` remains bounded by the total deadline. Caller cancellation is not a retry. The protected client's own timeout is infinite so it does not compete with the handler budget; pass a cancellation token and budget subsequent response-body consumption separately. No fallback or automatic non-HTTP policy is configured.
+
+The built-in logger and Polly meter (`Polly`, for example `resilience.polly.strategy.events`) expose structured events for local diagnostics. A deployment that already configures OpenTelemetry can subscribe to that meter with `AddMeter("Polly")` and enable HttpClient instrumentation for traces. This skeleton adds no OTel exporter, collector or metrics endpoint. Do not put credentials or sensitive business fields in URLs, headers logged by custom code, or labels.
+
+### Migrating from manual Polly registration
+
+Remove calls to `AddServiceHttpResilience(totalTimeout, attemptTimeout, maxRetries, retryDelay)` and the corresponding manual `AddHttpClient` registration. Mark the typed adapter and move those four settings to `ExternalHttp:Clients:<name>:Resilience`; they map to `TotalTimeout`, `AttemptTimeout`, `MaxRetryAttempts`, and `RetryDelay`. Inject its inward-facing port. The old extension is removed; don't combine this registrar with another Polly pipeline. Named clients now also get a breaker and concurrency limit by default; review their per-dependency values before migration. Retry delay, jitter, safe-method filtering and timeout behavior remain supported, but there is no shared global behavior.
+
+## Configuration and architecture verification
+
+Application-owned settings are strongly typed startup options. Current settings are bound from startup snapshots, validated before the host serves traffic, and consumed with `IOptions<T>`. Apply configuration changes by restarting the process. Do not inject `IConfiguration` into controllers, use cases or consuming services. Use `IOptionsSnapshot<T>` only for an explicitly scoped reload use case and `IOptionsMonitor<T>` only when intentionally supporting live updates; neither is needed for startup-only settings. Client options bind by dictionary name, not as separate Microsoft Named Options: global defaults, sparse client overrides, and discovered names are validated together as one startup snapshot. Startup validates the constructor shape and checks that required dependencies are registered, without invoking adapter constructors or DI factories. This does not prove arbitrary factory behavior or transitive dependency graphs; integration tests verify actual typed-client resolution.
+
+The existing Logging, Application, Redis and inbound Rate Limiting configuration paths are unchanged. Invalid logging settings now fail startup rather than silently reverting to defaults. Redis remains optional and lazy; its connection is not opened by configuration validation. Oracle still accepts caller-supplied values; it does not bind appsettings itself.
+
+Run both the functional suite and the independent `Company.Service.ArchitectureTests` project:
+
+```sh
+dotnet test Company.Service.sln -c Release -p:SkeletonTargetFramework=net10.0 -p:EnableCqrs=false
+dotnet test tests/Company.Service.ArchitectureTests -c Release -p:SkeletonTargetFramework=net10.0
+```
+
+The public skeleton GitHub Actions matrix builds and tests both suites for .NET 8, 10 and 11 with CQRS off/on. It is not the eventual GitLab/Bitbucket deployment flow. Check failures stop the corresponding CI job; making those checks required for merge is a separate repository-settings policy.
+
+ArchUnitNET checks compiled layer and controller dependencies. Narrow IL rules cover direct configuration calls and signatures, direct HTTP client creation/registration and resilience stacking, marker/attribute presence, in-repo base class naming, and singleton registrations with direct `IOptionsSnapshot<T>` dependencies where the implementation type is known. The existing `CLEAN001` check still guards project references. These rules cannot prove indirect or dynamic registrations, arbitrary factory or Autofac lifetime captures, reflection, service-locator access, or dependencies erased by optimization. Runtime tests cover real Autofac typed resolution and handler behavior; consider a Roslyn semantic analyzer for earlier source-level feedback on direct API/constructor usage. Without an attribute, marker, or recognizable typed constructor, the runtime scanner cannot infer an adapter's intent.
 
 ## Optional CQRS
 

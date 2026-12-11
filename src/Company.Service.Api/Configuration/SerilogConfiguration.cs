@@ -9,38 +9,23 @@ internal static class SerilogConfiguration
 
     public static LoggerConfiguration ConfigureSerilog(
         this LoggerConfiguration loggerConfiguration,
-        IConfiguration configuration,
+        ServiceLoggingOptions logging,
+        ServiceIdentityOptions application,
         IHostEnvironment environment)
     {
-        var minimumLevel = Enum.TryParse<LogEventLevel>(
-            configuration["Logging:MinimumLevel"],
-            ignoreCase: true,
-            out var configuredLevel)
-            ? configuredLevel
-            : environment.IsDevelopment()
-                ? LogEventLevel.Debug
-                : LogEventLevel.Information;
-
-        var configuredDirectory = configuration["Logging:Directory"] ?? "Logs";
-        var logDirectory = Path.IsPathRooted(configuredDirectory)
-            ? configuredDirectory
-            : Path.Combine(environment.ContentRootPath, configuredDirectory);
-
-        var retainedFileCount = int.TryParse(
-            configuration["Logging:RetainedFileCountLimit"],
-            out var configuredRetention) && configuredRetention > 0
-            ? configuredRetention
-            : 30;
+        var logDirectory = Path.IsPathRooted(logging.Directory)
+            ? logging.Directory
+            : Path.Combine(environment.ContentRootPath, logging.Directory);
 
         const string outputTemplate =
             "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] [{SourceContext}] {Message:lj}{NewLine}{Exception}";
 
         return loggerConfiguration
-            .MinimumLevel.Is(minimumLevel)
+            .MinimumLevel.Is(logging.MinimumLevel)
             .Enrich.FromLogContext()
             .Enrich.WithProperty(
                 "Application",
-                configuration["Application:Name"] ?? "Company.Service.Api")
+                application.Name)
             .WriteTo.Console(outputTemplate: outputTemplate)
             .WriteTo.Logger(sink => sink
                 .Filter.ByExcluding(IsRequestLog)
@@ -48,7 +33,7 @@ internal static class SerilogConfiguration
                 .WriteTo.File(
                     Path.Combine(logDirectory, "application-.log"),
                     rollingInterval: RollingInterval.Day,
-                    retainedFileCountLimit: retainedFileCount,
+                    retainedFileCountLimit: logging.RetainedFileCountLimit,
                     shared: true,
                     outputTemplate: outputTemplate))
             .WriteTo.Logger(sink => sink
@@ -56,7 +41,7 @@ internal static class SerilogConfiguration
                 .WriteTo.File(
                     Path.Combine(logDirectory, "requests-.log"),
                     rollingInterval: RollingInterval.Day,
-                    retainedFileCountLimit: retainedFileCount,
+                    retainedFileCountLimit: logging.RetainedFileCountLimit,
                     shared: true,
                     outputTemplate: outputTemplate))
             .WriteTo.Logger(sink => sink
@@ -64,7 +49,7 @@ internal static class SerilogConfiguration
                 .WriteTo.File(
                     Path.Combine(logDirectory, "errors-.log"),
                     rollingInterval: RollingInterval.Day,
-                    retainedFileCountLimit: retainedFileCount,
+                    retainedFileCountLimit: logging.RetainedFileCountLimit,
                     shared: true,
                     outputTemplate: outputTemplate));
     }

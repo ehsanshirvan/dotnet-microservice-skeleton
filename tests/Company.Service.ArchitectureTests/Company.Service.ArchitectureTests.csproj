@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all" />
+    <PackageReference Include="TngTech.ArchUnitNET.xUnit" Version="0.13.5" />
+    <PackageReference Include="Mono.Cecil" Version="0.11.6" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Company.Service.Api/Company.Service.Api.csproj" />
+    <ProjectReference Include="../../src/Company.Service.Application/Company.Service.Application.csproj" />
+    <ProjectReference Include="../../src/Company.Service.Domain/Company.Service.Domain.csproj" />
+    <ProjectReference Include="../../src/Company.Service.Infrastructure/Company.Service.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>

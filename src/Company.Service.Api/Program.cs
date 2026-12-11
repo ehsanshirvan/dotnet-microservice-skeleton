@@ -1,6 +1,8 @@
 using Autofac.Extensions.DependencyInjection;
 using Company.Service.Api.Configuration;
 using Company.Service.Infrastructure.Caching;
+using Company.Service.Infrastructure.Http;
+using Microsoft.Extensions.Options;
 using FluentValidation;
 using Serilog;
 
@@ -13,11 +15,14 @@ try
     var builder = WebApplication.CreateBuilder(args);
     builder.Host.UseServiceProviderFactory(new AutofacServiceProviderFactory());
 
-    builder.Host.UseSerilog((context, _, loggerConfiguration) =>
+    builder.Services.AddServiceLoggingOptions(builder.Configuration, builder.Environment);
+    builder.Host.UseSerilog((context, services, loggerConfiguration) =>
         loggerConfiguration.ConfigureSerilog(
-            context.Configuration,
+            services.GetRequiredService<IOptions<ServiceLoggingOptions>>().Value,
+            services.GetRequiredService<IOptions<ServiceIdentityOptions>>().Value,
             context.HostingEnvironment));
 
+    builder.Services.AddExternalServices(builder.Configuration, typeof(ExternalServiceAttribute).Assembly);
     builder.Services.AddServiceRedisCache(builder.Configuration);
     builder.Services.AddHealthChecks();
     builder.Services.AddServiceRateLimiting(builder.Configuration);

@@ -1,6 +1,8 @@
+using Company.Service.Infrastructure.Configuration;
 using System.Globalization;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Options;
 
 namespace Company.Service.Api.Configuration;
 
@@ -8,14 +10,13 @@ internal static class RateLimitingConfiguration
 {
     internal static void AddServiceRateLimiting(this IServiceCollection services, IConfiguration configuration)
     {
-        var policies = configuration.GetSection("RateLimiting:Policies").GetChildren()
-            .Select(policy => (
-                Name: policy.Key,
-                PermitLimit: ReadPositiveInteger(policy, "PermitLimit"),
-                WindowSeconds: ReadPositiveInteger(policy, "WindowSeconds")))
-            .ToArray();
+        services.AddOptions<ServiceRateLimitOptions>()
+            .BindAtStartup(configuration.GetSection("RateLimiting"), binder => binder.ErrorOnUnknownConfiguration = true)
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<ServiceRateLimitOptions>, ServiceRateLimitOptionsValidator>();
 
-        services.AddRateLimiter(options =>
+        services.AddRateLimiter(_ => { });
+        services.AddOptions<RateLimiterOptions>().Configure<IOptions<ServiceRateLimitOptions>>((options, configured) =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             options.OnRejected = static (context, _) =>
@@ -29,9 +30,9 @@ internal static class RateLimitingConfiguration
                 return ValueTask.CompletedTask;
             };
 
-            foreach (var policy in policies)
+            foreach (var (name, policy) in configured.Value.Policies)
             {
-                options.AddFixedWindowLimiter(policy.Name, limiter =>
+                options.AddFixedWindowLimiter(name, limiter =>
                 {
                     limiter.PermitLimit = policy.PermitLimit;
                     limiter.Window = TimeSpan.FromSeconds(policy.WindowSeconds);
@@ -41,8 +42,32 @@ internal static class RateLimitingConfiguration
         });
     }
 
-    private static int ReadPositiveInteger(IConfigurationSection policy, string key) =>
-        int.TryParse(policy[key], NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) && value > 0
-            ? value
-            : throw new InvalidOperationException($"Configuration '{policy.Path}:{key}' must be a positive integer.");
+}
+
+internal sealed class ServiceRateLimitOptions
+{
+    public Dictionary<string, FixedWindowPolicyOptions> Policies { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+}
+
+internal sealed class FixedWindowPolicyOptions
+{
+    public int PermitLimit { get; set; }
+    public int WindowSeconds { get; set; }
+}
+
+internal sealed class ServiceRateLimitOptionsValidator : IValidateOptions<ServiceRateLimitOptions>
+{
+    public ValidateOptionsResult Validate(string? name, ServiceRateLimitOptions options)
+    {
+        var errors = new List<string>();
+        foreach (var (policy, limits) in options.Policies)
+        {
+            if (limits.PermitLimit <= 0)
+                errors.Add($"Configuration 'RateLimiting:Policies:{policy}:PermitLimit' must be a positive integer.");
+            if (limits.WindowSeconds <= 0)
+                errors.Add($"Configuration 'RateLimiting:Policies:{policy}:WindowSeconds' must be a positive integer.");
+        }
+
+        return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
+    }
 }

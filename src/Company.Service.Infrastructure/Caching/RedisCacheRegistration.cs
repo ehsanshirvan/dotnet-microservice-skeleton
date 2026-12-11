@@ -1,5 +1,8 @@
+using Company.Service.Infrastructure.Configuration;
+using Microsoft.Extensions.Caching.StackExchangeRedis;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using StackExchange.Redis;
 
 namespace Company.Service.Infrastructure.Caching;
@@ -8,42 +11,58 @@ public static class RedisCacheRegistration
 {
     public static IServiceCollection AddServiceRedisCache(this IServiceCollection services, IConfiguration configuration)
     {
-        var connectionString = configuration.GetConnectionString("Redis");
-        var instanceName = configuration["RedisCache:InstanceName"];
-
-        if (connectionString is null && instanceName is null)
+        var cacheSection = configuration.GetSection("RedisCache");
+        var connectionSection = configuration.GetSection("ConnectionStrings");
+        if (!cacheSection.GetSection(nameof(RedisSettings.InstanceName)).Exists()
+            && !connectionSection.GetSection(nameof(ConnectionOptions.Redis)).Exists())
             return services;
 
-        if (string.IsNullOrWhiteSpace(connectionString) || string.IsNullOrWhiteSpace(instanceName))
-            throw new InvalidOperationException(
-                "Configure both ConnectionStrings:Redis and RedisCache:InstanceName to enable Redis caching.");
+        services.AddOptions<ConnectionOptions>().BindAtStartup(connectionSection);
+        services.AddOptions<RedisSettings>()
+            .BindAtStartup(cacheSection)
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<RedisSettings>, RedisSettingsValidator>();
 
-        var redisOptions = ParseConnectionOptions(connectionString);
-
-        return services.AddStackExchangeRedisCache(options =>
-        {
-            options.ConfigurationOptions = redisOptions;
-            options.InstanceName = instanceName;
-        });
+        services.AddStackExchangeRedisCache(_ => { });
+        services.AddOptions<RedisCacheOptions>().Configure<IOptions<RedisSettings>, IOptions<ConnectionOptions>>(
+            (options, settings, connections) =>
+            {
+                options.ConfigurationOptions = ConfigurationOptions.Parse(connections.Value.Redis!);
+                options.InstanceName = settings.Value.InstanceName;
+            });
+        return services;
     }
 
-    private static ConfigurationOptions ParseConnectionOptions(string connectionString)
+    private sealed class ConnectionOptions
     {
-        const string message = "ConnectionStrings:Redis must be a valid Redis connection string with an endpoint.";
-        ConfigurationOptions options;
-        try
-        {
-            options = ConfigurationOptions.Parse(connectionString);
-        }
-        catch (Exception exception) when (exception is ArgumentException or FormatException)
-        {
-            // Parser exceptions may contain credentials from the configured input.
-            throw new InvalidOperationException(message);
-        }
+        public string? Redis { get; set; }
+    }
 
-        if (options.EndPoints.Count == 0)
-            throw new InvalidOperationException(message);
+    private sealed class RedisSettings
+    {
+        public string? InstanceName { get; set; }
+    }
 
-        return options;
+    private sealed class RedisSettingsValidator(IOptions<ConnectionOptions> connections) : IValidateOptions<RedisSettings>
+    {
+        public ValidateOptionsResult Validate(string? name, RedisSettings options)
+        {
+            var connection = connections.Value.Redis;
+            if (string.IsNullOrWhiteSpace(connection) || string.IsNullOrWhiteSpace(options.InstanceName))
+                return ValidateOptionsResult.Fail("Configure both ConnectionStrings:Redis and RedisCache:InstanceName to enable Redis caching.");
+
+            const string error = "ConnectionStrings:Redis must be a valid Redis connection string with an endpoint.";
+            try
+            {
+                return ConfigurationOptions.Parse(connection).EndPoints.Count == 0
+                    ? ValidateOptionsResult.Fail(error)
+                    : ValidateOptionsResult.Success;
+            }
+            catch (Exception exception) when (exception is ArgumentException or FormatException)
+            {
+                // Parser exceptions may contain credentials from the configured input.
+                return ValidateOptionsResult.Fail(error);
+            }
+        }
     }
 }

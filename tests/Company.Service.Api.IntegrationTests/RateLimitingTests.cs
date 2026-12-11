@@ -57,7 +57,7 @@ public sealed class RateLimitingTests
     [InlineData("0", "5", "PermitLimit")]
     [InlineData("2", "-1", "WindowSeconds")]
     [InlineData("2", "invalid", "WindowSeconds")]
-    public void InvalidPolicyReportsTheConfigurationKey(string? permitLimit, string windowSeconds, string invalidKey)
+    public async Task InvalidPolicyReportsTheConfigurationKey(string? permitLimit, string windowSeconds, string invalidKey)
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -65,10 +65,14 @@ public sealed class RateLimitingTests
             [$"{PolicyPrefix}:WindowSeconds"] = windowSeconds
         }).Build();
 
-        var exception = Assert.Throws<InvalidOperationException>(() =>
-            new ServiceCollection().AddServiceRateLimiting(configuration));
+        var builder = Host.CreateApplicationBuilder();
+        builder.Services.AddServiceRateLimiting(configuration);
+        using var host = builder.Build();
+        var exception = await Record.ExceptionAsync(() => host.StartAsync());
 
-        Assert.Contains($"{PolicyPrefix}:{invalidKey}", exception.Message);
+        Assert.NotNull(exception);
+        Assert.Contains(invalidKey, exception.ToString(), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("RateLimiting:Policies:probe", exception.ToString(), StringComparison.OrdinalIgnoreCase);
     }
 
     private sealed class RateLimitTestSettings : IDisposable
