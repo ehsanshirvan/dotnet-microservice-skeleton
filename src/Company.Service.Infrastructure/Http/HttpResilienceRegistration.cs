@@ -1,39 +1,33 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http.Resilience;
+using Microsoft.Extensions.Options;
 using Polly;
+using Polly.RateLimiting;
 
 namespace Company.Service.Infrastructure.Http;
 
-public static class HttpResilienceRegistration
+internal static class HttpResilienceRegistration
 {
-    /// <summary>Adds an explicit timeout and retry budget to this outbound HTTP client only.</summary>
-    public static IHttpClientBuilder AddServiceHttpResilience(
-        this IHttpClientBuilder client,
-        TimeSpan totalTimeout,
-        TimeSpan attemptTimeout,
-        int maxRetries,
-        TimeSpan retryDelay)
+    internal static void AddExternalHttpResilience(this IHttpClientBuilder client)
     {
-        ArgumentNullException.ThrowIfNull(client);
-        ArgumentOutOfRangeException.ThrowIfLessThan(attemptTimeout, TimeSpan.FromMilliseconds(10));
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(attemptTimeout, totalTimeout);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(totalTimeout, TimeSpan.FromDays(1));
-        ArgumentOutOfRangeException.ThrowIfNegative(maxRetries);
-        ArgumentOutOfRangeException.ThrowIfLessThan(retryDelay, TimeSpan.Zero);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(retryDelay, totalTimeout);
-
-        client.ConfigureHttpClient(http => http.Timeout = Timeout.InfiniteTimeSpan);
-        client.AddResilienceHandler("service-outbound", pipeline =>
+        client.AddResilienceHandler("external-http", (pipeline, context) =>
         {
-            pipeline.AddTimeout(totalTimeout);
-            if (maxRetries > 0)
+            var options = context.ServiceProvider.GetRequiredService<IOptions<ExternalHttpOptions>>().Value;
+            var clientOptions = options.Clients[client.Name];
+            if (clientOptions.OptOut)
+                return;
+
+            var policy = options.Default.Apply(clientOptions.Resilience);
+            pipeline.AddTimeout(policy.TotalTimeout);
+            pipeline.AddConcurrencyLimiter(policy.PermitLimit, queueLimit: 0);
+            if (policy.MaxRetryAttempts > 0)
             {
                 var retry = new HttpRetryStrategyOptions
                 {
-                    MaxRetryAttempts = maxRetries,
-                    Delay = retryDelay,
-                    BackoffType = DelayBackoffType.Exponential,
-                    UseJitter = true
+                    MaxRetryAttempts = policy.MaxRetryAttempts,
+                    Delay = policy.RetryDelay,
+                    BackoffType = policy.BackoffType,
+                    UseJitter = policy.UseJitter
                 };
                 var shouldHandleTransientFailure = retry.ShouldHandle;
                 retry.ShouldHandle = arguments =>
@@ -42,10 +36,15 @@ public static class HttpResilienceRegistration
                         : ValueTask.FromResult(false);
                 pipeline.AddRetry(retry);
             }
-
-            pipeline.AddTimeout(attemptTimeout);
+            pipeline.AddCircuitBreaker(new HttpCircuitBreakerStrategyOptions
+            {
+                FailureRatio = policy.FailureRatio,
+                MinimumThroughput = policy.MinimumThroughput,
+                SamplingDuration = policy.SamplingDuration,
+                BreakDuration = policy.BreakDuration
+            });
+            pipeline.AddTimeout(policy.AttemptTimeout);
         });
-        return client;
     }
 
     private static bool IsSafeToRetry(HttpMethod? method) =>

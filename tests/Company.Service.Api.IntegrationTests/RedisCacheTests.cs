@@ -5,6 +5,7 @@ using Microsoft.Extensions.Caching.StackExchangeRedis;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Hosting;
 using Xunit;
 
 namespace Company.Service.Api.IntegrationTests;
@@ -46,7 +47,7 @@ public sealed class RedisCacheTests
     [InlineData("redis.example.invalid:6379", null)]
     [InlineData(null, "integration-test:")]
     [InlineData("redis.example.invalid:6379", " ")]
-    public void RejectsIncompleteSettings(string? connectionString, string? instanceName)
+    public async Task RejectsIncompleteSettings(string? connectionString, string? instanceName)
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(
             new Dictionary<string, string?>
@@ -55,8 +56,10 @@ public sealed class RedisCacheTests
                 ["RedisCache:InstanceName"] = instanceName
             }).Build();
 
-        var exception = Assert.Throws<InvalidOperationException>(
-            () => new ServiceCollection().AddServiceRedisCache(configuration));
+        var builder = Host.CreateApplicationBuilder();
+        builder.Services.AddServiceRedisCache(configuration);
+        using var host = builder.Build();
+        var exception = await Assert.ThrowsAsync<OptionsValidationException>(() => host.StartAsync());
 
         Assert.Contains("Configure both ConnectionStrings:Redis and RedisCache:InstanceName", exception.Message);
     }
@@ -64,7 +67,7 @@ public sealed class RedisCacheTests
     [Theory]
     [InlineData("redis.example.invalid:6379,password=example-only-secret,not-a-valid-option=1")]
     [InlineData("password=example-only-secret")]
-    public void RejectsMalformedOrEndpointFreeSettingsWithoutLeakingCredentials(string connectionString)
+    public async Task RejectsMalformedOrEndpointFreeSettingsWithoutLeakingCredentials(string connectionString)
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(
             new Dictionary<string, string?>
@@ -73,8 +76,10 @@ public sealed class RedisCacheTests
                 ["RedisCache:InstanceName"] = "integration-test:"
             }).Build();
 
-        var exception = Assert.Throws<InvalidOperationException>(
-            () => new ServiceCollection().AddServiceRedisCache(configuration));
+        var builder = Host.CreateApplicationBuilder();
+        builder.Services.AddServiceRedisCache(configuration);
+        using var host = builder.Build();
+        var exception = await Assert.ThrowsAsync<OptionsValidationException>(() => host.StartAsync());
 
         Assert.Contains("must be a valid Redis connection string with an endpoint", exception.Message);
         Assert.DoesNotContain("example-only-secret", exception.ToString());
