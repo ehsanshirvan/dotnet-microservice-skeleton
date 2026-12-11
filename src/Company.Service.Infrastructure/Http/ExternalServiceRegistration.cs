@@ -3,6 +3,7 @@ using System.Reflection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Hosting;
 
 namespace Company.Service.Infrastructure.Http;
 
@@ -50,6 +51,9 @@ public static class ExternalServiceRegistration
                 binder => binder.ErrorOnUnknownConfiguration = true)
             .ValidateOnStart();
 
+        if (clients.Length > 0)
+            services.AddSingleton<IHostedService>(provider => new ValidateClientDependencies(provider, clients));
+
         foreach (var client in clients)
         {
             var builder = services.AddHttpClient(client.Name, (provider, http) =>
@@ -58,7 +62,7 @@ public static class ExternalServiceRegistration
                 var options = policy.Clients[client.Name];
                 var address = options.BaseUrl!;
                 http.BaseAddress = new Uri(address.EndsWith('/') ? address : address + "/", UriKind.Absolute);
-                http.Timeout = options.OptOut ? policy.Default.TotalTimeout : Timeout.InfiniteTimeSpan;
+                http.Timeout = options.OptOut ? policy.Default.TotalTimeout!.Value : Timeout.InfiniteTimeSpan;
             });
             builder.AddExternalHttpResilience();
             BindTypedClient.MakeGenericMethod(client.Contract, client.Implementation).Invoke(null, [builder]);
@@ -96,8 +100,40 @@ public static class ExternalServiceRegistration
             || constructors[0].GetParameters().Any(p => p.ParameterType.IsByRef || p.ParameterType.IsPointer || p.ParameterType.IsByRefLike))
             throw new InvalidOperationException($"External service '{name}' needs exactly one public constructor with one HttpClient parameter.");
 
-        return new Client(attribute.ServiceName, contract, type);
+        return new Client(attribute.ServiceName, contract, type, constructors[0]);
     }
 
-    private sealed record Client(string Name, Type Contract, Type Implementation);
+    private sealed record Client(string Name, Type Contract, Type Implementation, ConstructorInfo Constructor);
+
+    private sealed class ValidateClientDependencies(IServiceProvider provider, Client[] clients) : IHostedLifecycleService
+    {
+        public Task StartingAsync(CancellationToken cancellationToken)
+        {
+            var registrations = provider as IServiceProviderIsService
+                ?? provider.GetService<IServiceProviderIsService>()
+                ?? throw new InvalidOperationException("The DI container cannot inspect external service dependencies.");
+            foreach (var client in clients)
+            foreach (var parameter in client.Constructor.GetParameters())
+            {
+                if (parameter.ParameterType == typeof(HttpClient) || parameter.HasDefaultValue)
+                    continue;
+
+                var keyed = parameter.GetCustomAttribute<FromKeyedServicesAttribute>();
+                var available = keyed is null
+                    ? registrations.IsService(parameter.ParameterType)
+                    : registrations is IServiceProviderIsKeyedService keyedServices
+                        && keyedServices.IsKeyedService(parameter.ParameterType, keyed.Key);
+                if (!available)
+                    throw new InvalidOperationException($"External service '{client.Name}' ({client.Implementation.FullName}) "
+                        + $"has no DI registration for constructor parameter '{parameter.Name}' ({parameter.ParameterType.FullName}).");
+            }
+            return Task.CompletedTask;
+        }
+
+        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task StartedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task StoppingAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task StoppedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    }
 }

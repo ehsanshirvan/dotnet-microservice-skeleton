@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Reflection.Emit;
 using Company.Service.Api.Configuration;
+using Autofac.Extensions.DependencyInjection;
 using Company.Service.Infrastructure.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -62,11 +63,58 @@ public sealed class ConfigurationValidationTests
         var unlisted = NewModule();
         AddAdapter(unlisted, "Unlisted", typeof(IContract), "unlisted");
         var builder = Host.CreateApplicationBuilder();
+        HttpResilienceTests.AddBaseline(builder.Configuration);
         builder.Services.AddExternalServices(builder.Configuration, typeof(ExternalServiceAttribute).Assembly);
         using var host = builder.Build();
         await host.StartAsync();
 
         Assert.Null(host.Services.GetService<IContract>());
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ConstructorDependenciesAreInspectedWithoutActivatingTheAdapter(bool autofac, bool registered)
+    {
+        var module = NewModule();
+        AddAdapter(module, "AdapterWithDependency", typeof(IContract), "probe", dependency: typeof(IDependency));
+        var builder = Host.CreateApplicationBuilder();
+        HttpResilienceTests.AddBaseline(builder.Configuration);
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ExternalHttp:Clients:probe:BaseUrl"] = "https://example.invalid/"
+        });
+        if (autofac)
+            builder.ConfigureContainer(new AutofacServiceProviderFactory());
+        if (registered)
+            builder.Services.AddTransient<IDependency>(_ => throw new InvalidOperationException("Must not be activated at startup."));
+        builder.Services.AddExternalServices(builder.Configuration, module.Assembly);
+        using var host = builder.Build();
+
+        if (registered)
+            await host.StartAsync();
+        else
+        {
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => host.StartAsync());
+            Assert.Contains("External service 'probe'", exception.Message);
+            Assert.Contains(nameof(IDependency), exception.Message);
+        }
+    }
+
+    [Fact]
+    public async Task MissingDefaultSettingsFailAtStartup()
+    {
+        var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
+        {
+            DisableDefaults = true
+        });
+        builder.Services.AddExternalServices(builder.Configuration, typeof(ExternalServiceAttribute).Assembly);
+        using var host = builder.Build();
+
+        var exception = await Assert.ThrowsAsync<OptionsValidationException>(() => host.StartAsync());
+        Assert.Contains("ExternalHttp:Default:MaxRetryAttempts", exception.Message);
+        Assert.Contains("ExternalHttp:Default:PermitLimit", exception.Message);
     }
 
     [Theory]
@@ -83,6 +131,7 @@ public sealed class ConfigurationValidationTests
         var module = NewModule();
         AddAdapter(module, "Adapter", typeof(IContract), "probe");
         var builder = Host.CreateApplicationBuilder();
+        HttpResilienceTests.AddBaseline(builder.Configuration);
         if (key is not null)
         {
             var values = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
@@ -99,6 +148,21 @@ public sealed class ConfigurationValidationTests
         Assert.DoesNotContain("DO-NOT-LOG", exception.ToString());
     }
 
+    [Fact]
+    public async Task MalformedOptionReportsItsKeyWithoutLeakingTheValue()
+    {
+        const string key = "ExternalHttp:Default:MaxRetryAttempts";
+        var builder = Host.CreateApplicationBuilder();
+        HttpResilienceTests.AddBaseline(builder.Configuration);
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { [key] = "DO-NOT-LOG" });
+        builder.Services.AddExternalServices(builder.Configuration, typeof(ExternalServiceAttribute).Assembly);
+        using var host = builder.Build();
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => host.StartAsync());
+
+        Assert.Contains(key, exception.Message);
+        Assert.DoesNotContain("DO-NOT-LOG", exception.ToString());
+    }
+
     [Theory]
     [InlineData("Logging:RetainedFileCountLimit", "0", "RetainedFileCountLimit")]
     [InlineData("Logging:MinimumLevel", "everything", "MinimumLevel")]
@@ -106,6 +170,7 @@ public sealed class ConfigurationValidationTests
     public async Task InvalidLoggingConfigurationFailsAtHostStart(string key, string value, string member)
     {
         var builder = Host.CreateApplicationBuilder();
+        HttpResilienceTests.AddBaseline(builder.Configuration);
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { [key] = value });
         builder.Services.AddServiceLoggingOptions(builder.Configuration, builder.Environment);
         using var host = builder.Build();
@@ -117,13 +182,15 @@ public sealed class ConfigurationValidationTests
 
     public interface IContract;
     public interface IAnotherContract;
+    public interface IDependency;
 
     private static ModuleBuilder NewModule() =>
         AssemblyBuilder.DefineDynamicAssembly(new AssemblyName($"Fixtures.{Guid.NewGuid():N}"),
             AssemblyBuilderAccess.RunAndCollect).DefineDynamicModule("fixtures");
 
     private static void AddAdapter(ModuleBuilder module, string name, Type contract, string serviceName,
-        bool marker = true, bool attribute = true, bool implementsContract = true, bool acceptsHttp = true)
+        bool marker = true, bool attribute = true, bool implementsContract = true, bool acceptsHttp = true,
+        Type? dependency = null)
     {
         var type = module.DefineType(name, TypeAttributes.Public | TypeAttributes.Class);
         if (marker)
@@ -133,8 +200,15 @@ public sealed class ConfigurationValidationTests
         if (attribute)
             type.SetCustomAttribute(new CustomAttributeBuilder(
                 typeof(ExternalServiceAttribute).GetConstructor([typeof(Type), typeof(string)])!, [contract, serviceName]));
-        var constructor = type.DefineConstructor(MethodAttributes.Public, CallingConventions.Standard,
-            acceptsHttp ? [typeof(HttpClient)] : []);
+        Type[] parameters = (acceptsHttp, dependency) switch
+        {
+            (true, null) => [typeof(HttpClient)],
+            (true, not null) => [typeof(HttpClient), dependency],
+            _ => []
+        };
+        var constructor = type.DefineConstructor(MethodAttributes.Public, CallingConventions.Standard, parameters);
+        if (dependency is not null)
+            constructor.DefineParameter(2, ParameterAttributes.None, "dependency");
         var il = constructor.GetILGenerator();
         il.Emit(OpCodes.Ldarg_0);
         il.Emit(OpCodes.Call, typeof(object).GetConstructor(Type.EmptyTypes)!);

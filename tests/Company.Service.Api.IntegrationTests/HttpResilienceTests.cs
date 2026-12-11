@@ -46,6 +46,7 @@ public sealed class HttpResilienceTests
     {
         var handler = RepliesWith(HttpStatusCode.OK);
         var config = new ConfigurationManager();
+        AddBaseline(config);
         config.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["ExternalHttp:Clients:first:BaseUrl"] = "https://first.example.invalid/",
@@ -286,6 +287,9 @@ public sealed class HttpResilienceTests
         Assert.Equal(1, handler.Attempts);
     }
 
+    internal static void AddBaseline(IConfigurationBuilder configuration) =>
+        configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "appsettings.json"));
+
     private static ProbeHandler FailsOnce() => new((attempt, _) => Task.FromResult(
         new HttpResponseMessage(attempt == 1 ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK)));
 
@@ -296,6 +300,7 @@ public sealed class HttpResilienceTests
         Dictionary<string, string?>? changes = null, CaptureLogger? logger = null)
     {
         var builder = Host.CreateApplicationBuilder();
+        AddBaseline(builder.Configuration);
         builder.ConfigureContainer(new AutofacServiceProviderFactory());
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
