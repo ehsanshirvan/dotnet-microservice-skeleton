@@ -6,7 +6,7 @@ using Microsoft.Extensions.Options;
 
 namespace Company.Service.Api.Authentication;
 
-/// <summary>Maps Keycloak realm roles and the configured API client's roles to ASP.NET Core role claims.</summary>
+/// <summary>Maps only the configured API client's Keycloak roles to ASP.NET Core role claims.</summary>
 public sealed class KeycloakClaimsTransformation : IClaimsTransformation
 {
     private readonly string _roleClaimType;
@@ -22,39 +22,23 @@ public sealed class KeycloakClaimsTransformation : IClaimsTransformation
     {
         foreach (var identity in principal.Identities.Where(static identity => identity.IsAuthenticated))
         {
-            var existing = identity.FindAll(_roleClaimType)
-                .Select(static claim => claim.Value)
-                .ToHashSet(StringComparer.Ordinal);
+            // Never trust a generic role claim (or one projected by another authentication source).
+            // Rebuild the API role set exclusively from this API client's resource_access entry.
+            foreach (var claim in identity.FindAll(_roleClaimType).ToArray())
+                identity.RemoveClaim(claim);
 
-            foreach (var claim in identity.FindAll("realm_access").ToArray())
-                AddRoles(claim.Value, identity, existing);
+            if (string.IsNullOrWhiteSpace(_clientId))
+                continue;
 
-            if (!string.IsNullOrWhiteSpace(_clientId))
-            {
-                foreach (var claim in identity.FindAll("resource_access").ToArray())
-                    AddClientRoles(claim.Value, identity, existing);
-            }
+            var mappedRoles = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var claim in identity.FindAll("resource_access").ToArray())
+                AddClientRoles(claim.Value, identity, mappedRoles);
         }
 
         return Task.FromResult(principal);
     }
 
-    private void AddRoles(string json, ClaimsIdentity identity, HashSet<string> existing)
-    {
-        try
-        {
-            using var document = JsonDocument.Parse(json);
-            if (document.RootElement.ValueKind == JsonValueKind.Object
-                && document.RootElement.TryGetProperty("roles", out var roles))
-                AddRoleArray(roles, identity, existing);
-        }
-        catch (JsonException)
-        {
-            // Ignore malformed optional role claims; token signature and standard claims are validated separately.
-        }
-    }
-
-    private void AddClientRoles(string json, ClaimsIdentity identity, HashSet<string> existing)
+    private void AddClientRoles(string json, ClaimsIdentity identity, HashSet<string> mappedRoles)
     {
         try
         {
@@ -62,30 +46,23 @@ public sealed class KeycloakClaimsTransformation : IClaimsTransformation
             if (document.RootElement.ValueKind != JsonValueKind.Object
                 || !document.RootElement.TryGetProperty(_clientId, out var client)
                 || client.ValueKind != JsonValueKind.Object
-                || !client.TryGetProperty("roles", out var roles))
+                || !client.TryGetProperty("roles", out var roles)
+                || roles.ValueKind != JsonValueKind.Array)
                 return;
 
-            AddRoleArray(roles, identity, existing);
+            foreach (var role in roles.EnumerateArray())
+            {
+                if (role.ValueKind != JsonValueKind.String)
+                    continue;
+
+                var value = role.GetString();
+                if (!string.IsNullOrWhiteSpace(value) && mappedRoles.Add(value))
+                    identity.AddClaim(new Claim(_roleClaimType, value));
+            }
         }
         catch (JsonException)
         {
             // Ignore malformed optional role claims; token signature and standard claims are validated separately.
-        }
-    }
-
-    private void AddRoleArray(JsonElement roles, ClaimsIdentity identity, HashSet<string> existing)
-    {
-        if (roles.ValueKind != JsonValueKind.Array)
-            return;
-
-        foreach (var role in roles.EnumerateArray())
-        {
-            if (role.ValueKind != JsonValueKind.String)
-                continue;
-
-            var value = role.GetString();
-            if (!string.IsNullOrWhiteSpace(value) && existing.Add(value))
-                identity.AddClaim(new Claim(_roleClaimType, value));
         }
     }
 }
