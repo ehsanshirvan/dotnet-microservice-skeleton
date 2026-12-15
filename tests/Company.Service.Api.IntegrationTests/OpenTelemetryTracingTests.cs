@@ -138,9 +138,9 @@ public sealed class OpenTelemetryTracingTests
         using var provider = services.BuildServiceProvider();
         var tracerProvider = provider.GetRequiredService<TracerProvider>();
         using var source = new ActivitySource(ServiceActivitySources.Default);
-        using var activity = source.StartActivity("unavailable-exporter-test");
+        using (var activity = source.StartActivity("unavailable-exporter-test"))
+            Assert.NotNull(activity);
 
-        Assert.NotNull(activity);
         tracerProvider.ForceFlush(5000);
     }
 
