@@ -18,6 +18,7 @@ public sealed class OpenTelemetryOptionsTests
         Assert.Equal("1.0.0", options.ServiceVersion);
         Assert.Equal(OtlpProtocol.Grpc, options.Protocol);
         Assert.Equal(TraceSamplingStrategy.ParentBased, options.SamplingStrategy);
+        Assert.Equal(new[] { ServiceActivitySources.Default }, options.ActivitySourceNames);
     }
 
     [Theory]
