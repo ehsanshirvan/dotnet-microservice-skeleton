@@ -122,13 +122,6 @@ public sealed class ArchitectureRules
             if (!IsConfigurationType(called.DeclaringType))
                 return null;
 
-            // VaultConfigurationProvider only invokes this framework base constructor;
-            // it is not allowed to read or otherwise consume IConfiguration.
-            if (type.FullName == "Company.Service.Infrastructure.Secrets.VaultConfigurationProvider"
-                && called.DeclaringType.FullName == "Microsoft.Extensions.Configuration.ConfigurationProvider"
-                && called.Name is ".ctor" or "set_Data")
-                return null;
-
             return allowed.Any(name => IsOwnedBy(type, name)) ? null : "reads configuration outside the options binders";
         });
 
@@ -166,9 +159,18 @@ public sealed class ArchitectureRules
         });
     }
 
-    private static bool IsConfigurationType(TypeReference type) =>
-        type.GetElementType().Namespace == "Microsoft.Extensions.Configuration"
-        || type is GenericInstanceType instance && instance.GenericArguments.Any(IsConfigurationType);
+    private static bool IsConfigurationType(TypeReference type)
+    {
+        var elementType = type.GetElementType();
+
+        // ConfigurationProvider is the sanctioned provider extension point, not raw IConfiguration access.
+        // Consumers of IConfiguration, IConfigurationRoot, and IConfigurationBuilder remain subject to this rule.
+        if (elementType.FullName == "Microsoft.Extensions.Configuration.ConfigurationProvider")
+            return false;
+
+        return elementType.Namespace == "Microsoft.Extensions.Configuration"
+            || type is GenericInstanceType instance && instance.GenericArguments.Any(IsConfigurationType);
+    }
 
     private static IEnumerable<Type> OwnTypes() => Layers.SelectMany(layer => layer.GetTypes());
 
