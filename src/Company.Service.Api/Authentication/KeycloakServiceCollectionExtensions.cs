@@ -8,33 +8,45 @@ namespace Company.Service.Api.Authentication;
 
 public static class KeycloakServiceCollectionExtensions
 {
-    public static IServiceCollection AddKeycloakAuthentication(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddKeycloakAuthentication(this IServiceCollection services)
     {
-        services.AddSingleton<IValidateOptions<KeycloakOptions>, KeycloakOptionsValidator>();
-        services.AddOptions<KeycloakOptions>().Bind(configuration.GetSection(KeycloakOptions.SectionName)).ValidateOnStart();
-        var settings = configuration.GetSection(KeycloakOptions.SectionName).Get<KeycloakOptions>() ?? new KeycloakOptions();
-        services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme);
-        if (settings.Enabled)
-        {
-            services.AddTransient<IClaimsTransformation, KeycloakClaimsTransformation>();
-            services.AddAuthentication().AddJwtBearer(options =>
-            {
-                options.Authority = settings.Authority.TrimEnd('/');
-                options.Audience = settings.Audience;
-                options.RequireHttpsMetadata = settings.RequireHttpsMetadata;
-                options.MapInboundClaims = false;
-                options.TokenValidationParameters = new TokenValidationParameters
-                {
-                    ValidateIssuer = settings.ValidateIssuer,
-                    ValidateAudience = settings.ValidateAudience,
-                    ValidateLifetime = settings.ValidateLifetime,
-                    NameClaimType = settings.NameClaimType,
-                    RoleClaimType = settings.RoleClaimType,
-                    ClockSkew = TimeSpan.FromMinutes(1)
-                };
-            });
-        }
+        services.AddSingleton<IConfigureOptions<JwtBearerOptions>, KeycloakJwtBearerOptionsSetup>();
+        services.AddTransient<IClaimsTransformation, KeycloakClaimsTransformation>();
+        services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+            .AddJwtBearer();
+
+        services.ConfigureOptions<KeycloakJwtBearerOptionsSetup>();
         services.AddAuthorization();
         return services;
+    }
+}
+
+internal sealed class KeycloakJwtBearerOptionsSetup(IOptions<KeycloakOptions> keycloakOptions)
+    : IConfigureNamedOptions<JwtBearerOptions>
+{
+    public void Configure(JwtBearerOptions options) => Configure(JwtBearerDefaults.AuthenticationScheme, options);
+
+    public void Configure(string? name, JwtBearerOptions options)
+    {
+        if (name != JwtBearerDefaults.AuthenticationScheme)
+            return;
+
+        var settings = keycloakOptions.Value;
+        if (!settings.Enabled)
+            return;
+
+        options.Authority = settings.Authority.TrimEnd('/');
+        options.Audience = settings.Audience;
+        options.RequireHttpsMetadata = settings.RequireHttpsMetadata;
+        options.MapInboundClaims = false;
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = settings.ValidateIssuer,
+            ValidateAudience = settings.ValidateAudience,
+            ValidateLifetime = settings.ValidateLifetime,
+            NameClaimType = settings.NameClaimType,
+            RoleClaimType = settings.RoleClaimType,
+            ClockSkew = TimeSpan.FromMinutes(1)
+        };
     }
 }
