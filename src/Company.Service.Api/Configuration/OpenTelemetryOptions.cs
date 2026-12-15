@@ -1,6 +1,4 @@
 using System.ComponentModel.DataAnnotations;
-using Company.Service.Infrastructure.Configuration;
-using Microsoft.Extensions.Options;
 
 namespace Company.Service.Api.Configuration;
 
