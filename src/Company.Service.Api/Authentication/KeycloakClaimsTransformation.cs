@@ -41,22 +41,36 @@ public sealed class KeycloakClaimsTransformation : IClaimsTransformation
 
     private void AddRoles(string json, ClaimsIdentity identity, HashSet<string> existing)
     {
-        using var document = JsonDocument.Parse(json);
-        if (document.RootElement.ValueKind == JsonValueKind.Object
-            && document.RootElement.TryGetProperty("roles", out var roles))
-            AddRoleArray(roles, identity, existing);
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty("roles", out var roles))
+                AddRoleArray(roles, identity, existing);
+        }
+        catch (JsonException)
+        {
+            // Ignore malformed optional role claims; token signature and standard claims are validated separately.
+        }
     }
 
     private void AddClientRoles(string json, ClaimsIdentity identity, HashSet<string> existing)
     {
-        using var document = JsonDocument.Parse(json);
-        if (document.RootElement.ValueKind != JsonValueKind.Object
-            || !document.RootElement.TryGetProperty(_clientId, out var client)
-            || client.ValueKind != JsonValueKind.Object
-            || !client.TryGetProperty("roles", out var roles))
-            return;
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Object
+                || !document.RootElement.TryGetProperty(_clientId, out var client)
+                || client.ValueKind != JsonValueKind.Object
+                || !client.TryGetProperty("roles", out var roles))
+                return;
 
-        AddRoleArray(roles, identity, existing);
+            AddRoleArray(roles, identity, existing);
+        }
+        catch (JsonException)
+        {
+            // Ignore malformed optional role claims; token signature and standard claims are validated separately.
+        }
     }
 
     private void AddRoleArray(JsonElement roles, ClaimsIdentity identity, HashSet<string> existing)
