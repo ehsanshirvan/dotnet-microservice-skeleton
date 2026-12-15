@@ -46,15 +46,15 @@ public sealed class OpenTelemetryTracingTests
     }
 
     [Theory]
-    [InlineData(TraceSamplingStrategy.AlwaysOn, typeof(AlwaysOnSampler))]
-    [InlineData(TraceSamplingStrategy.AlwaysOff, typeof(AlwaysOffSampler))]
-    [InlineData(TraceSamplingStrategy.TraceIdRatioBased, typeof(TraceIdRatioBasedSampler))]
-    [InlineData(TraceSamplingStrategy.ParentBased, typeof(ParentBasedSampler))]
-    public void CreatesTheConfiguredSamplingStrategy(TraceSamplingStrategy strategy, Type samplerType)
+    [InlineData("AlwaysOn", typeof(AlwaysOnSampler))]
+    [InlineData("AlwaysOff", typeof(AlwaysOffSampler))]
+    [InlineData("TraceIdRatioBased", typeof(TraceIdRatioBasedSampler))]
+    [InlineData("ParentBased", typeof(ParentBasedSampler))]
+    public void CreatesTheConfiguredSamplingStrategy(string strategy, Type samplerType)
     {
         var sampler = OpenTelemetryRegistration.CreateSampler(new OpenTelemetryOptions
         {
-            SamplingStrategy = strategy,
+            SamplingStrategy = Enum.Parse<TraceSamplingStrategy>(strategy),
             SamplingRatio = 0.35
         });
 
