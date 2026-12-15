@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using Company.Service.Infrastructure.Secrets;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Xunit;
 
@@ -152,65 +153,126 @@ public sealed class VaultConfigurationTests
     }
 
     [Fact]
-    public void EnvironmentVariablesOverrideVaultConfiguration()
+    public void VaultOverridesAppSettingsWhenNoHigherPrioritySourceIsSet()
     {
-        const string variable = "VAULT_TEST_Feature__Value";
-        var previous = Environment.GetEnvironmentVariable(variable);
-        Environment.SetEnvironmentVariable(variable, "environment");
+        var contentRoot = CreateHostContentRoot();
         try
         {
             using var handler = SuccessfulVaultHandler("vault");
-            var builder = CreateBuilder();
-            builder.AddEnvironmentVariables("VAULT_TEST_");
-            VaultBootstrapConfiguration.AddHashiCorpVault(builder, handler);
+            var builder = CreateHostBuilder(contentRoot);
+            VaultBootstrapConfiguration.AddHashiCorpVault(builder.Configuration, handler);
 
-            using var configuration = (ConfigurationRoot)builder.Build();
+            using var app = builder.Build();
 
-            Assert.Equal("environment", configuration["Feature:Value"]);
+            Assert.Equal("vault", app.Configuration["Feature:Value"]);
+            Assert.Equal("vault", app.Configuration["Feature:Environment"]);
         }
         finally
         {
-            Environment.SetEnvironmentVariable(variable, previous);
+            Directory.Delete(contentRoot, recursive: true);
         }
     }
 
     [Fact]
-    public void CommandLineOverridesVaultConfiguration()
+    public void EnvironmentVariablesOverrideVaultInRealWebApplicationBuilder()
     {
-        using var handler = SuccessfulVaultHandler("vault");
-        var builder = CreateBuilder();
-        builder.AddCommandLine(["Feature:Value=command-line"]);
-        VaultBootstrapConfiguration.AddHashiCorpVault(builder, handler);
-
-        using var configuration = (ConfigurationRoot)builder.Build();
-
-        Assert.Equal("command-line", configuration["Feature:Value"]);
-    }
-
-    [Fact]
-    public void EnvironmentAndCommandLineSourcesBothRemainAboveVault()
-    {
-        const string variable = "VAULT_TEST_Feature__Environment";
+        const string variable = "Feature__Value";
         var previous = Environment.GetEnvironmentVariable(variable);
         Environment.SetEnvironmentVariable(variable, "environment");
+        var contentRoot = CreateHostContentRoot();
         try
         {
             using var handler = SuccessfulVaultHandler("vault");
-            var builder = CreateBuilder();
-            builder.AddEnvironmentVariables("VAULT_TEST_");
-            builder.AddCommandLine(["Feature:Value=command-line"]);
-            VaultBootstrapConfiguration.AddHashiCorpVault(builder, handler);
+            var builder = CreateHostBuilder(contentRoot);
+            VaultBootstrapConfiguration.AddHashiCorpVault(builder.Configuration, handler);
 
-            using var configuration = (ConfigurationRoot)builder.Build();
+            using var app = builder.Build();
 
-            Assert.Equal("environment", configuration["Feature:Environment"]);
-            Assert.Equal("command-line", configuration["Feature:Value"]);
+            Assert.Equal("environment", app.Configuration["Feature:Value"]);
         }
         finally
         {
             Environment.SetEnvironmentVariable(variable, previous);
+            Directory.Delete(contentRoot, recursive: true);
         }
     }
+
+    [Fact]
+    public void CommandLineOverridesVaultInRealWebApplicationBuilder()
+    {
+        var contentRoot = CreateHostContentRoot();
+        try
+        {
+            using var handler = SuccessfulVaultHandler("vault");
+            var builder = CreateHostBuilder(contentRoot, ["--Feature:Value=command-line"]);
+            VaultBootstrapConfiguration.AddHashiCorpVault(builder.Configuration, handler);
+
+            using var app = builder.Build();
+
+            Assert.Equal("command-line", app.Configuration["Feature:Value"]);
+        }
+        finally
+        {
+            Directory.Delete(contentRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void EnvironmentAndCommandLineBothRemainAboveVaultInRealWebApplicationBuilder()
+    {
+        const string variable = "Feature__Environment";
+        var previous = Environment.GetEnvironmentVariable(variable);
+        Environment.SetEnvironmentVariable(variable, "environment");
+        var contentRoot = CreateHostContentRoot();
+        try
+        {
+            using var handler = SuccessfulVaultHandler("vault");
+            var builder = CreateHostBuilder(contentRoot, ["--Feature:Value=command-line"]);
+            VaultBootstrapConfiguration.AddHashiCorpVault(builder.Configuration, handler);
+
+            using var app = builder.Build();
+
+            Assert.Equal("environment", app.Configuration["Feature:Environment"]);
+            Assert.Equal("command-line", app.Configuration["Feature:Value"]);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(variable, previous);
+            Directory.Delete(contentRoot, recursive: true);
+        }
+    }
+
+    private static string CreateHostContentRoot()
+    {
+        var contentRoot = Path.Combine(Path.GetTempPath(), $"vault-bootstrap-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(contentRoot);
+        File.WriteAllText(Path.Combine(contentRoot, "appsettings.json"), """
+        {
+          "Vault": {
+            "Enabled": true,
+            "Address": "https://vault.test",
+            "RoleId": "role",
+            "SecretId": "secret",
+            "MountPath": "secret",
+            "SecretPath": "services/orders",
+            "KeyPrefix": ""
+          },
+          "Feature": {
+            "Value": "appsettings",
+            "Environment": "appsettings"
+          }
+        }
+        """);
+        return contentRoot;
+    }
+
+    private static WebApplicationBuilder CreateHostBuilder(string contentRoot, string[]? args = null) =>
+        WebApplication.CreateBuilder(new WebApplicationOptions
+        {
+            Args = args ?? [],
+            ContentRootPath = contentRoot,
+            EnvironmentName = "Production"
+        });
 
     private static ConfigurationBuilder CreateBuilder()
     {
