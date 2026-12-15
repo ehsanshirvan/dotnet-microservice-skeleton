@@ -61,19 +61,30 @@ internal static class OpenTelemetryRegistration
         };
 }
 
-internal sealed class OpenTelemetryResourceDetector(
-    IOptions<OpenTelemetryOptions> options,
-    IOptions<ServiceIdentityOptions> application,
-    IHostEnvironment environment) : IResourceDetector
+internal sealed class OpenTelemetryResourceDetector : IResourceDetector
 {
+    private readonly IOptions<OpenTelemetryOptions> _options;
+    private readonly IOptions<ServiceIdentityOptions> _application;
+    private readonly IHostEnvironment _environment;
+
+    public OpenTelemetryResourceDetector(
+        IOptions<OpenTelemetryOptions> options,
+        IOptions<ServiceIdentityOptions> application,
+        IHostEnvironment environment)
+    {
+        _options = options;
+        _application = application;
+        _environment = environment;
+    }
+
     public Resource Detect()
     {
-        var environmentName = string.IsNullOrWhiteSpace(options.Value.Environment)
-            ? environment.EnvironmentName
-            : options.Value.Environment;
+        var environmentName = string.IsNullOrWhiteSpace(_options.Value.Environment)
+            ? _environment.EnvironmentName
+            : _options.Value.Environment;
 
         return ResourceBuilder.CreateEmpty()
-            .AddService(application.Value.Name, serviceVersion: options.Value.ServiceVersion)
+            .AddService(_application.Value.Name, serviceVersion: _options.Value.ServiceVersion)
             .AddAttributes(
             [
                 new KeyValuePair<string, object>("deployment.environment.name", environmentName)
