@@ -2,7 +2,6 @@ using System.Diagnostics;
 using Company.Service.Api.Configuration;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using OpenTelemetry.Trace;
@@ -116,34 +115,59 @@ public sealed class OpenTelemetryTracingTests
     }
 
     [Fact]
-    public void UnavailableExporterEndpointDoesNotThrowDuringProviderFlush()
+    public void ResourceUsesApplicationIdentityAndConfiguredEnvironment()
+    {
+        var detector = new OpenTelemetryResourceDetector(
+            Options.Create(new OpenTelemetryOptions
+            {
+                ServiceVersion = "3.2.1",
+                Environment = "Staging"
+            }),
+            Options.Create(new ServiceIdentityOptions
+            {
+                Name = "Application.ServiceName"
+            }),
+            new TestHostEnvironment());
+
+        var attributes = detector.Detect().Attributes.ToDictionary(attribute => attribute.Key, attribute => attribute.Value);
+
+        Assert.Equal("Application.ServiceName", attributes["service.name"]);
+        Assert.Equal("3.2.1", attributes["service.version"]);
+        Assert.Equal("Staging", attributes["deployment.environment.name"]);
+    }
+
+    [Fact]
+    public async Task UnavailableExporterEndpointDoesNotPreventHostStartupOrFlush()
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
+                ["Application:Name"] = "Test.Service",
                 ["OpenTelemetry:Enabled"] = "true",
                 ["OpenTelemetry:OtlpEndpoint"] = "http://127.0.0.1:1",
                 ["OpenTelemetry:Protocol"] = "HttpProtobuf",
                 ["OpenTelemetry:ExporterTimeoutSeconds"] = "1"
             })
             .Build();
-        var services = new ServiceCollection();
-        services.AddLogging();
-        var options = services.AddOpenTelemetryOptions(configuration);
-        services.AddSingleton<IOptions<ServiceIdentityOptions>>(Options.Create(new ServiceIdentityOptions
-        {
-            Name = "Test.Service"
-        }));
-        services.AddSingleton<IHostEnvironment>(new TestHostEnvironment());
-        services.AddServiceOpenTelemetry(options);
 
-        using var provider = services.BuildServiceProvider();
-        var tracerProvider = provider.GetRequiredService<TracerProvider>();
+        using var host = new HostBuilder()
+            .ConfigureServices((context, services) =>
+            {
+                services.AddServiceLoggingOptions(configuration, context.HostingEnvironment);
+                var options = services.AddOpenTelemetryOptions(configuration);
+                services.AddServiceOpenTelemetry(options);
+            })
+            .Build();
+
+        await host.StartAsync();
+
+        var tracerProvider = host.Services.GetRequiredService<TracerProvider>();
         using var source = new ActivitySource(ServiceActivitySources.Default);
         using (var activity = source.StartActivity("unavailable-exporter-test"))
             Assert.NotNull(activity);
 
         tracerProvider.ForceFlush(5000);
+        await host.StopAsync();
     }
 
     private sealed class TestHostEnvironment : IHostEnvironment
