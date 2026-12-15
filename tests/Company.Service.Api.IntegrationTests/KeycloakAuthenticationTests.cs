@@ -21,6 +21,8 @@ public sealed class KeycloakAuthenticationTests
         ValidateAudience = true,
         ValidAudience = "orders-api",
         ValidateLifetime = true,
+        RequireExpirationTime = true,
+        RequireSignedTokens = true,
         ValidateIssuerSigningKey = true,
         IssuerSigningKey = key,
         ClockSkew = TimeSpan.Zero
@@ -45,7 +47,7 @@ public sealed class KeycloakAuthenticationTests
     }
 
     [Fact]
-    public void JwtBearerOptionsUseTypedKeycloakSettingsAndEnableSigningKeyRefresh()
+    public void JwtBearerOptionsUseTypedKeycloakSettingsAndEnforceAllTokenValidation()
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -64,8 +66,17 @@ public sealed class KeycloakAuthenticationTests
 
         Assert.Equal("https://identity.example.com/auth/realms/company", options.Authority);
         Assert.Equal("orders-api", options.Audience);
+        Assert.True(options.RequireHttpsMetadata);
         Assert.True(options.RefreshOnIssuerKeyNotFound);
         Assert.False(options.MapInboundClaims);
+        Assert.True(options.TokenValidationParameters.ValidateIssuerSigningKey);
+        Assert.True(options.TokenValidationParameters.ValidateIssuer);
+        Assert.True(options.TokenValidationParameters.ValidateAudience);
+        Assert.True(options.TokenValidationParameters.ValidateLifetime);
+        Assert.True(options.TokenValidationParameters.RequireExpirationTime);
+        Assert.True(options.TokenValidationParameters.RequireSignedTokens);
+        Assert.Equal("https://identity.example.com/auth/realms/company", options.TokenValidationParameters.ValidIssuer);
+        Assert.Equal("orders-api", options.TokenValidationParameters.ValidAudience);
     }
 
     [Fact]
@@ -139,8 +150,7 @@ public sealed class KeycloakAuthenticationTests
             Enabled = true,
             BaseUrl = baseUrl,
             Realm = realm,
-            Audience = audience,
-            RequireHttpsMetadata = true
+            Audience = audience
         };
 
         var result = new KeycloakOptionsValidator().Validate(Options.DefaultName, options);
@@ -149,7 +159,7 @@ public sealed class KeycloakAuthenticationTests
     }
 
     [Fact]
-    public async Task MapsRealmAndOnlyConfiguredClientRolesWithoutDuplicates()
+    public async Task MapsOnlyConfiguredClientRolesAndDiscardsRealmAndGenericRoleClaims()
     {
         var options = Options.Create(new KeycloakOptions
         {
@@ -159,6 +169,7 @@ public sealed class KeycloakAuthenticationTests
         var transformation = new KeycloakClaimsTransformation(options);
         var identity = new ClaimsIdentity("Bearer");
         identity.AddClaim(new Claim("realm_access", """{"roles":["reader","shared"]}"""));
+        identity.AddClaim(new Claim("roles", "generic-admin"));
         identity.AddClaim(new Claim("resource_access",
             """{"orders-api":{"roles":["writer","shared"]},"billing-ui":{"roles":["administrator"]}}"""));
         var principal = new ClaimsPrincipal(identity);
@@ -166,7 +177,9 @@ public sealed class KeycloakAuthenticationTests
         await transformation.TransformAsync(principal);
 
         var roles = identity.FindAll("roles").Select(claim => claim.Value).ToArray();
-        Assert.Equal(new[] { "reader", "shared", "writer" }, roles);
+        Assert.Equal(new[] { "writer", "shared" }, roles);
+        Assert.DoesNotContain("reader", roles);
+        Assert.DoesNotContain("generic-admin", roles);
         Assert.DoesNotContain("administrator", roles);
     }
 
@@ -176,8 +189,8 @@ public sealed class KeycloakAuthenticationTests
         var transformation = new KeycloakClaimsTransformation(
             Options.Create(new KeycloakOptions { ClientId = "orders-api" }));
         var identity = new ClaimsIdentity("Bearer");
-        identity.AddClaim(new Claim("realm_access", "not-json"));
-        identity.AddClaim(new Claim("resource_access", """{"orders-api":{"roles":"not-an-array"}}"""));
+        identity.AddClaim(new Claim("roles", "untrusted"));
+        identity.AddClaim(new Claim("resource_access", "not-json"));
 
         var principal = await transformation.TransformAsync(new ClaimsPrincipal(identity));
 
@@ -190,7 +203,9 @@ public sealed class KeycloakAuthenticationTests
         var transformation = new KeycloakClaimsTransformation(
             Options.Create(new KeycloakOptions()));
         var identity = new ClaimsIdentity("Bearer");
-        identity.AddClaim(new Claim("resource_access", """{"orders-api":{"roles":["writer"]}}"""));
+        identity.AddClaim(new Claim("roles", "generic"));
+        identity.AddClaim(new Claim("resource_access",
+            """{"orders-api":{"roles":["writer"]}}"""));
 
         await transformation.TransformAsync(new ClaimsPrincipal(identity));
 
@@ -204,9 +219,10 @@ public sealed class KeycloakAuthenticationTests
             Options.Create(new KeycloakOptions { ClientId = "orders-api" }));
         var identity = new ClaimsIdentity();
         identity.AddClaim(new Claim("realm_access", """{"roles":["reader"]}"""));
+        identity.AddClaim(new Claim("roles", "generic"));
 
         await transformation.TransformAsync(new ClaimsPrincipal(identity));
 
-        Assert.Empty(identity.FindAll("roles"));
+        Assert.Equal("generic", identity.FindFirst("roles")?.Value);
     }
 }
