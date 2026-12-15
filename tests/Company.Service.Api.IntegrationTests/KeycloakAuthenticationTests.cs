@@ -73,7 +73,7 @@ public sealed class KeycloakAuthenticationTests
     {
         var key = new SymmetricSecurityKey(RandomNumberGenerator.GetBytes(32));
         var token = CreateToken(key);
-        var handler = new JwtSecurityTokenHandler();
+        var handler = new JwtSecurityTokenHandler { MapInboundClaims = false };
 
         var principal = handler.ValidateToken(token, CreateValidationParameters(key), out _);
 
