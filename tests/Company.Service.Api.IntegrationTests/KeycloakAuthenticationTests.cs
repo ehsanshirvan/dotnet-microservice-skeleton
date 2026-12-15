@@ -73,6 +73,20 @@ public sealed class KeycloakAuthenticationTests
     }
 
     [Fact]
+    public async Task IgnoresMalformedOptionalRoleClaims()
+    {
+        var transformation = new KeycloakClaimsTransformation(
+            Options.Create(new KeycloakOptions { ClientId = "orders-api" }));
+        var identity = new ClaimsIdentity("Bearer");
+        identity.AddClaim(new Claim("realm_access", "not-json"));
+        identity.AddClaim(new Claim("resource_access", """{"orders-api":{"roles":"not-an-array"}}"""));
+
+        var principal = await transformation.TransformAsync(new ClaimsPrincipal(identity));
+
+        Assert.Empty(principal.Claims.Where(claim => claim.Type == "roles"));
+    }
+
+    [Fact]
     public async Task DoesNotMapClientRolesWhenClientIdIsNotConfigured()
     {
         var transformation = new KeycloakClaimsTransformation(
