@@ -1,4 +1,7 @@
 using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
 using Company.Service.Api.Configuration;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -139,46 +142,72 @@ public sealed class OpenTelemetryTracingTests
     [Fact]
     public async Task HttpClientInstrumentationInjectsW3CTraceParentHeader()
     {
-        string? receivedTraceParent = null;
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
 
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["Application:Name"] = "Test.Service",
-                ["OpenTelemetry:Enabled"] = "true",
-                ["OpenTelemetry:OtlpEndpoint"] = "http://127.0.0.1:1",
-                ["OpenTelemetry:Protocol"] = "HttpProtobuf",
-                ["OpenTelemetry:ExporterTimeoutSeconds"] = "1"
-            })
-            .Build();
+        try
+        {
+            var endpoint = (IPEndPoint)listener.LocalEndpoint;
+            var configuration = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Application:Name"] = "Test.Service",
+                    ["OpenTelemetry:Enabled"] = "true",
+                    ["OpenTelemetry:OtlpEndpoint"] = "http://127.0.0.1:1",
+                    ["OpenTelemetry:Protocol"] = "HttpProtobuf",
+                    ["OpenTelemetry:ExporterTimeoutSeconds"] = "1",
+                    ["OpenTelemetry:AspNetCoreEnabled"] = "false",
+                    ["OpenTelemetry:HttpClientEnabled"] = "true"
+                })
+                .Build();
 
-        using var host = await new HostBuilder()
-            .ConfigureWebHost(webHost => webHost
-                .UseTestServer()
+            using var host = await new HostBuilder()
                 .ConfigureServices(services =>
                 {
                     var options = services.AddOpenTelemetryOptions(configuration, "Testing");
                     services.AddServiceOpenTelemetry(options);
                 })
-                .Configure(application => application.Run(async context =>
+                .StartAsync();
+
+            var requestTask = Task.Run(async () =>
+            {
+                using var connection = await listener.AcceptTcpClientAsync();
+                await using var stream = connection.GetStream();
+                using var reader = new StreamReader(stream, Encoding.ASCII, leaveOpen: true);
+
+                string? receivedTraceParent = null;
+                string? line;
+                while (!string.IsNullOrEmpty(line = await reader.ReadLineAsync()))
                 {
-                    receivedTraceParent = context.Request.Headers["traceparent"].ToString();
-                    await context.Response.WriteAsync("ok");
-                })))
-            .StartAsync();
+                    if (line.StartsWith("traceparent:", StringComparison.OrdinalIgnoreCase))
+                        receivedTraceParent = line["traceparent:".Length..].Trim();
+                }
 
-        using var client = host.GetTestClient();
-        using var parent = new Activity("outgoing-request").SetIdFormat(ActivityIdFormat.W3C).Start();
-        Assert.NotNull(parent?.Id);
+                var response = Encoding.ASCII.GetBytes(
+                    "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+                await stream.WriteAsync(response);
+                return receivedTraceParent;
+            });
 
-        using var response = await client.GetAsync("/");
-        response.EnsureSuccessStatusCode();
+            using var client = new HttpClient();
+            using var parent = new Activity("outgoing-request").SetIdFormat(ActivityIdFormat.W3C).Start();
+            Assert.NotNull(parent?.Id);
 
-        Assert.False(string.IsNullOrWhiteSpace(receivedTraceParent));
-        Assert.True(ActivityContext.TryParse(receivedTraceParent, null, isRemote: true, out var propagatedContext));
-        Assert.Equal(parent.TraceId, propagatedContext.TraceId);
-        Assert.NotEqual(parent.SpanId, propagatedContext.SpanId);
+            using var response = await client.GetAsync($"http://127.0.0.1:{endpoint.Port}/");
+            response.EnsureSuccessStatusCode();
+
+            var receivedTraceParent = await requestTask;
+            Assert.False(string.IsNullOrWhiteSpace(receivedTraceParent));
+            Assert.True(ActivityContext.TryParse(receivedTraceParent, null, isRemote: true, out var propagatedContext));
+            Assert.Equal(parent.TraceId, propagatedContext.TraceId);
+            Assert.NotEqual(parent.SpanId, propagatedContext.SpanId);
+        }
+        finally
+        {
+            listener.Stop();
+        }
     }
+
 
     [Fact]
     public void ParsesW3CTraceParentForDistributedContextPropagation()
