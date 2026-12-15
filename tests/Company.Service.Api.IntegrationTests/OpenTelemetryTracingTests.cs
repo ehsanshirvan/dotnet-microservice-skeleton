@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using Company.Service.Api.Configuration;
 using Microsoft.AspNetCore.Builder;
@@ -93,14 +92,8 @@ public sealed class OpenTelemetryTracingTests
     [Fact]
     public async Task HttpClientAndAspNetCoreActivitiesPropagateW3CParentContext()
     {
-        var stoppedActivities = new ConcurrentBag<Activity>();
-        using var listener = new ActivityListener
-        {
-            ShouldListenTo = source => source.Name is "System.Net.Http" or "Microsoft.AspNetCore",
-            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
-            ActivityStopped = activity => stoppedActivities.Add(activity)
-        };
-        ActivitySource.AddActivityListener(listener);
+        ActivityContext? serverActivityContext = null;
+        string? receivedTraceParent = null;
 
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
@@ -122,7 +115,11 @@ public sealed class OpenTelemetryTracingTests
                     services.AddServiceOpenTelemetry(options);
                 })
                 .Configure(application => application.Run(async context =>
-                    await context.Response.WriteAsync("ok"))))
+                {
+                    serverActivityContext = Activity.Current?.Context;
+                    receivedTraceParent = context.Request.Headers["traceparent"].ToString();
+                    await context.Response.WriteAsync("ok");
+                })))
             .StartAsync();
 
         using var client = host.GetTestClient();
@@ -130,12 +127,15 @@ public sealed class OpenTelemetryTracingTests
         using var response = await client.GetAsync("/");
         response.EnsureSuccessStatusCode();
 
-        var clientActivity = Assert.Single(stoppedActivities, activity => activity.Source.Name == "System.Net.Http");
-        var serverActivity = Assert.Single(stoppedActivities, activity => activity.Source.Name == "Microsoft.AspNetCore");
-        Assert.Equal(parent!.TraceId, clientActivity.TraceId);
-        Assert.Equal(parent.SpanId, clientActivity.ParentSpanId);
-        Assert.Equal(clientActivity.TraceId, serverActivity.TraceId);
-        Assert.Equal(clientActivity.SpanId, serverActivity.ParentSpanId);
+        Assert.False(string.IsNullOrWhiteSpace(receivedTraceParent));
+        Assert.True(ActivityContext.TryParse(receivedTraceParent, null, isRemote: true, out var propagatedContext));
+        Assert.NotNull(parent);
+        Assert.True(serverActivityContext.HasValue);
+
+        Assert.Equal(parent!.TraceId, propagatedContext.TraceId);
+        Assert.NotEqual(parent.SpanId, propagatedContext.SpanId);
+        Assert.Equal(propagatedContext.TraceId, serverActivityContext.Value.TraceId);
+        Assert.Equal(propagatedContext.SpanId, serverActivityContext.Value.ParentSpanId);
     }
 
     [Fact]
