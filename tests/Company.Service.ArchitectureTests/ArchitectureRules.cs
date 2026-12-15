@@ -116,7 +116,9 @@ public sealed class ArchitectureRules
             "Company.Service.Infrastructure.Caching.RedisCacheRegistration",
             "Company.Service.Api.Configuration.ServiceLoggingOptionsRegistration",
             "Company.Service.Api.Configuration.RateLimitingConfiguration",
-            "Company.Service.Infrastructure.Secrets.VaultBootstrapConfiguration"
+            "Company.Service.Infrastructure.Secrets.VaultBootstrapConfiguration",
+            // The provider derives from ConfigurationProvider; this exception only covers its base constructor call.
+            "Company.Service.Infrastructure.Secrets.VaultConfigurationProvider"
         ];
         ExamineMethods((type, _, called) =>
         {
