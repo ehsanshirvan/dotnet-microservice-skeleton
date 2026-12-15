@@ -2,6 +2,7 @@ using Autofac.Extensions.DependencyInjection;
 using Company.Service.Api.Configuration;
 using Company.Service.Infrastructure.Caching;
 using Company.Service.Infrastructure.Http;
+using Company.Service.Infrastructure.Secrets;
 using Microsoft.Extensions.Options;
 using FluentValidation;
 using Serilog;
@@ -13,6 +14,7 @@ Log.Logger = new LoggerConfiguration()
 try
 {
     var builder = WebApplication.CreateBuilder(args);
+    builder.Configuration.AddHashiCorpVault();
     builder.Host.UseServiceProviderFactory(new AutofacServiceProviderFactory());
 
     builder.Services.AddServiceLoggingOptions(builder.Configuration, builder.Environment);
