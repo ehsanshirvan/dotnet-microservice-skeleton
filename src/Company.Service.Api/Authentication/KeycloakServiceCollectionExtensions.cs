@@ -11,6 +11,8 @@ public static class KeycloakServiceCollectionExtensions
     public static IServiceCollection AddKeycloakAuthentication(this IServiceCollection services)
     {
         services.AddTransient<IClaimsTransformation, KeycloakClaimsTransformation>();
+        services.AddHttpContextAccessor();
+        services.AddScoped<ICurrentUserService, CurrentUserService>();
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
         services.ConfigureOptions<KeycloakJwtBearerOptionsSetup>();
         services.AddAuthorization();
