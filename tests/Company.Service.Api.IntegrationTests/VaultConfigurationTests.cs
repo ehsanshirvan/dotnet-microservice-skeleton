@@ -11,7 +11,7 @@ public sealed class VaultConfigurationTests
     [Fact]
     public void LoadsKvV2SecretsAndFlattensNestedKeys()
     {
-        var handler = new StubHandler((request, _) =>
+        using var handler = new StubHandler((request, _) =>
         {
             if (request.RequestUri!.AbsolutePath.EndsWith("/auth/approle/login"))
                 return Json(HttpStatusCode.OK, """{"auth":{"client_token":"temporary-token"}}""");
@@ -31,7 +31,7 @@ public sealed class VaultConfigurationTests
     public void DoesNotExposeCredentialsOrResponseBodyWhenAuthenticationFails()
     {
         const string secretId = "do-not-log-this-secret";
-        var handler = new StubHandler((_, _) =>
+        using var handler = new StubHandler((_, _) =>
             Json(HttpStatusCode.Forbidden, """{"errors":["sensitive server detail"]}"""));
         var provider = new VaultConfigurationProvider(Options(secretId), handler);
 
@@ -45,7 +45,7 @@ public sealed class VaultConfigurationTests
     public void DoesNotExposeTokenWhenKvPathIsUnavailable()
     {
         const string token = "temporary-token";
-        var handler = new StubHandler((request, _) =>
+        using var handler = new StubHandler((request, _) =>
             request.RequestUri!.AbsolutePath.EndsWith("/auth/approle/login")
                 ? Json(HttpStatusCode.OK, $$"""{"auth":{"client_token":"{{token}}"}}""")
                 : Json(HttpStatusCode.NotFound, """{"errors":["secret path not found"]}"""));
@@ -58,9 +58,35 @@ public sealed class VaultConfigurationTests
     }
 
     [Fact]
+    public void FailOnErrorFalseReturnsEmptyConfigurationForVaultResponseErrors()
+    {
+        using var handler = new StubHandler((_, _) =>
+            Json(HttpStatusCode.BadGateway, """{"errors":["upstream detail"]}"""));
+        var provider = new VaultConfigurationProvider(Options(failOnError: false), handler);
+
+        var exception = Record.Exception(() => provider.Load());
+
+        Assert.Null(exception);
+        Assert.Empty(provider.GetChildKeys([], null));
+    }
+
+    [Fact]
+    public void InvalidLocalOptionsFailEvenWhenFailOnErrorIsFalse()
+    {
+        var provider = new VaultConfigurationProvider(new VaultOptions
+        {
+            Enabled = true,
+            Address = "not-a-url",
+            FailOnError = false
+        });
+
+        Assert.Throws<InvalidOperationException>(() => provider.Load());
+    }
+
+    [Fact]
     public void DisabledVaultDoesNotMakeNetworkRequests()
     {
-        var handler = new StubHandler((_, _) => throw new InvalidOperationException("Unexpected HTTP request."));
+        using var handler = new StubHandler((_, _) => throw new InvalidOperationException("Unexpected HTTP request."));
         var provider = new VaultConfigurationProvider(new VaultOptions { Enabled = false }, handler);
 
         provider.Load();
@@ -68,9 +94,78 @@ public sealed class VaultConfigurationTests
         Assert.Empty(provider.GetChildKeys([], null));
     }
 
-    private static IConfigurationRoot BuildConfiguration(HttpMessageHandler handler)
+    [Fact]
+    public void BootstrapDoesNotFollowRedirects()
     {
-        var initial = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        using var handler = VaultBootstrapHttpClientFactory.CreateHandler();
+
+        var httpClientHandler = Assert.IsType<HttpClientHandler>(handler);
+        Assert.False(httpClientHandler.AllowAutoRedirect);
+    }
+
+    [Fact]
+    public void EnvironmentVariablesOverrideVaultConfiguration()
+    {
+        const string variable = "VAULT_TEST_Feature__Value";
+        var previous = Environment.GetEnvironmentVariable(variable);
+        Environment.SetEnvironmentVariable(variable, "environment");
+        try
+        {
+            using var handler = SuccessfulVaultHandler("vault");
+            var builder = CreateBuilder();
+            builder.AddEnvironmentVariables("VAULT_TEST_");
+            VaultBootstrapConfiguration.AddHashiCorpVault(builder, handler);
+
+            using var configuration = (ConfigurationRoot)builder.Build();
+
+            Assert.Equal("environment", configuration["Feature:Value"]);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(variable, previous);
+        }
+    }
+
+    [Fact]
+    public void CommandLineOverridesVaultConfiguration()
+    {
+        using var handler = SuccessfulVaultHandler("vault");
+        var builder = CreateBuilder();
+        builder.AddCommandLine(["Feature:Value=command-line"]);
+        VaultBootstrapConfiguration.AddHashiCorpVault(builder, handler);
+
+        using var configuration = (ConfigurationRoot)builder.Build();
+
+        Assert.Equal("command-line", configuration["Feature:Value"]);
+    }
+
+    [Fact]
+    public void EnvironmentAndCommandLineSourcesBothRemainAboveVault()
+    {
+        const string variable = "VAULT_TEST_Feature__Environment";
+        var previous = Environment.GetEnvironmentVariable(variable);
+        Environment.SetEnvironmentVariable(variable, "environment");
+        try
+        {
+            using var handler = SuccessfulVaultHandler("vault");
+            var builder = CreateBuilder();
+            builder.AddEnvironmentVariables("VAULT_TEST_");
+            builder.AddCommandLine(["Feature:Value=command-line"]);
+            VaultBootstrapConfiguration.AddHashiCorpVault(builder, handler);
+
+            using var configuration = (ConfigurationRoot)builder.Build();
+
+            Assert.Equal("environment", configuration["Feature:Environment"]);
+            Assert.Equal("command-line", configuration["Feature:Value"]);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(variable, previous);
+        }
+    }
+
+    private static ConfigurationBuilder CreateBuilder() =>
+        new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Vault:Enabled"] = "true",
             ["Vault:Address"] = "https://vault.test",
@@ -79,32 +174,33 @@ public sealed class VaultConfigurationTests
             ["Vault:MountPath"] = "secret",
             ["Vault:SecretPath"] = "services/orders",
             ["Vault:KeyPrefix"] = ""
-        }).Build();
+        });
 
-        var provider = new VaultConfigurationProvider(VaultOptions.FromConfiguration(initial), handler);
-        var builder = new ConfigurationBuilder();
-        builder.Add(initial.AsEnumerable());
-        builder.Add(new TestConfigurationSource(provider));
-        return builder.Build();
+    private static StubHandler SuccessfulVaultHandler(string value) =>
+        new((request, _) => request.RequestUri!.AbsolutePath.EndsWith("/auth/approle/login")
+            ? Json(HttpStatusCode.OK, """{"auth":{"client_token":"temporary-token"}}""")
+            : Json(HttpStatusCode.OK, $$"""{"data":{"data":{"Feature":{"Value":"{{value}}","Environment":"vault"}}}}"""));
+
+    private static ConfigurationRoot BuildConfiguration(HttpMessageHandler handler)
+    {
+        var builder = CreateBuilder();
+        VaultBootstrapConfiguration.AddHashiCorpVault(builder, handler);
+        return (ConfigurationRoot)builder.Build();
     }
 
-    private static VaultOptions Options(string secretId = "secret") => new()
+    private static VaultOptions Options(string secretId = "secret", bool failOnError = true) => new()
     {
         Enabled = true,
         Address = "https://vault.test",
         RoleId = "role",
         SecretId = secretId,
         MountPath = "secret",
-        SecretPath = "services/orders"
+        SecretPath = "services/orders",
+        FailOnError = failOnError
     };
 
     private static HttpResponseMessage Json(HttpStatusCode status, string body) =>
         new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
-
-    private sealed class TestConfigurationSource(IConfigurationProvider provider) : IConfigurationSource
-    {
-        public IConfigurationProvider Build(IConfigurationBuilder builder) => provider;
-    }
 
     private sealed class StubHandler(Func<HttpRequestMessage, CancellationToken, HttpResponseMessage> send)
         : HttpMessageHandler
