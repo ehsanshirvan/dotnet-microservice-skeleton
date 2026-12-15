@@ -62,7 +62,14 @@ internal static class OpenTelemetryOptionsRegistration
         IConfiguration configuration)
     {
         var snapshot = new OpenTelemetryOptions();
-        configuration.GetSection(OpenTelemetryOptions.SectionName).Bind(snapshot);
+        try
+        {
+            configuration.GetSection(OpenTelemetryOptions.SectionName).Bind(snapshot);
+        }
+        catch (InvalidOperationException)
+        {
+            throw new InvalidOperationException("Configuration 'OpenTelemetry' contains an invalid key or value.");
+        }
 
         services.AddOptions<OpenTelemetryOptions>()
             .Configure(options =>
@@ -77,7 +84,7 @@ internal static class OpenTelemetryOptionsRegistration
                 options.ExporterTimeoutSeconds = snapshot.ExporterTimeoutSeconds;
                 options.AspNetCoreEnabled = snapshot.AspNetCoreEnabled;
                 options.HttpClientEnabled = snapshot.HttpClientEnabled;
-                options.ActivitySourceNames = [.. snapshot.ActivitySourceNames];
+                options.ActivitySourceNames = snapshot.ActivitySourceNames is null ? [] : [.. snapshot.ActivitySourceNames];
             })
             .ValidateDataAnnotations()
             .Validate(
