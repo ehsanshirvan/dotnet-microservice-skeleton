@@ -13,6 +13,7 @@ Configure the Keycloak server root URL and realm separately. The API derives the
     "BaseUrl": "https://identity.example.com",
     "Realm": "company",
     "Audience": "company-service",
+    "ClientId": "company-service",
     "RequireHttpsMetadata": true,
     "ValidateIssuer": true,
     "ValidateAudience": true,
@@ -38,7 +39,7 @@ Do not commit client secrets or access tokens. This API validates bearer tokens;
 
 ## Authorization
 
-Add [Authorize] to controllers/actions that require an authenticated user and [AllowAnonymous] to explicitly public actions. Use [Authorize(Roles = "orders.read")] or policy-based authorization for role checks. Keycloak realm roles and client roles in resource_access are projected to the configured RoleClaimType. Client roles from all clients are currently included, so use globally unique role names or introduce a client-specific mapping policy if stricter isolation is required.
+Add [Authorize] to controllers/actions that require an authenticated user and [AllowAnonymous] to explicitly public actions. Use [Authorize(Roles = "orders.read")] or policy-based authorization for role checks. Keycloak realm roles are projected to the configured RoleClaimType. Client roles are mapped only from the client identified by ClientId; when ClientId is empty, client roles are not projected. This prevents roles belonging to unrelated clients from granting access to this API.
 
 No global fallback policy is applied; endpoint owners opt in explicitly.
 
