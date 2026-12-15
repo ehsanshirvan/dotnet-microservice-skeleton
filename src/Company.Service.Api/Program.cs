@@ -1,4 +1,5 @@
 using Autofac.Extensions.DependencyInjection;
+using Company.Service.Api.Authentication;
 using Company.Service.Api.Configuration;
 using Company.Service.Infrastructure.Caching;
 using Company.Service.Infrastructure.Http;
@@ -28,6 +29,8 @@ try
     builder.Services.AddServiceRedisCache(builder.Configuration);
     builder.Services.AddHealthChecks();
     builder.Services.AddServiceRateLimiting(builder.Configuration);
+    builder.Services.AddKeycloakOptions(builder.Configuration);
+    builder.Services.AddKeycloakAuthentication();
     builder.Services.AddAutoMapper(static _ => { }, typeof(Program).Assembly);
     builder.Services.AddValidatorsFromAssemblyContaining<Program>();
 #if ENABLE_CQRS
@@ -48,7 +51,9 @@ try
 
     app.UseSerilogRequestLogging();
     app.UseRouting();
+    app.UseAuthentication();
     app.UseRateLimiter();
+    app.UseAuthorization();
     app.MapServiceHealthChecks();
     app.MapControllers();
 
