@@ -39,7 +39,7 @@ internal sealed class VaultOptions
 
     private static bool IsRelativeVaultPath(string path) =>
         !string.IsNullOrWhiteSpace(path)
-        && !path.StartsWith('/', StringComparison.Ordinal)
+        && !path.StartsWith("/", StringComparison.Ordinal)
         && !path.Contains("..", StringComparison.Ordinal)
         && !path.Contains('\\');
 }
