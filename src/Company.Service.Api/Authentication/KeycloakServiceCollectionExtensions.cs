@@ -26,7 +26,9 @@ public sealed class KeycloakJwtBearerOptionsSetup : IConfigureNamedOptions<JwtBe
 
     public KeycloakJwtBearerOptionsSetup(IOptions<KeycloakOptions> keycloakOptions) =>
         _keycloakOptions = keycloakOptions;
-    public void Configure(JwtBearerOptions options) => Configure(JwtBearerDefaults.AuthenticationScheme, options);
+
+    public void Configure(JwtBearerOptions options) =>
+        Configure(JwtBearerDefaults.AuthenticationScheme, options);
 
     public void Configure(string? name, JwtBearerOptions options)
     {
@@ -39,14 +41,19 @@ public sealed class KeycloakJwtBearerOptionsSetup : IConfigureNamedOptions<JwtBe
 
         options.Authority = settings.Authority.TrimEnd('/');
         options.Audience = settings.Audience;
-        options.RequireHttpsMetadata = settings.RequireHttpsMetadata;
+        options.RequireHttpsMetadata = true;
         options.MapInboundClaims = false;
         options.RefreshOnIssuerKeyNotFound = true;
         options.TokenValidationParameters = new TokenValidationParameters
         {
-            ValidateIssuer = settings.ValidateIssuer,
-            ValidateAudience = settings.ValidateAudience,
-            ValidateLifetime = settings.ValidateLifetime,
+            ValidateIssuerSigningKey = true,
+            ValidateIssuer = true,
+            ValidIssuer = settings.Authority.TrimEnd('/'),
+            ValidateAudience = true,
+            ValidAudience = settings.Audience,
+            ValidateLifetime = true,
+            RequireExpirationTime = true,
+            RequireSignedTokens = true,
             NameClaimType = settings.NameClaimType,
             RoleClaimType = settings.RoleClaimType,
             ClockSkew = TimeSpan.FromMinutes(1)
