@@ -50,7 +50,8 @@ public sealed class KeycloakHttpAuthenticationTests
             CreateToken(key: invalidSignatureKey),
             CreateToken(issuer: "https://attacker.test/realms/other"),
             CreateToken(audience: "another-api"),
-            CreateToken(expires: DateTime.UtcNow.AddMinutes(-5))
+            CreateToken(expires: DateTime.UtcNow.AddMinutes(-5)),
+            CreateToken(includeExpiration: false)
         };
 
         foreach (var token in cases)
@@ -164,7 +165,8 @@ public sealed class KeycloakHttpAuthenticationTests
         string issuer = Issuer,
         string audience = Audience,
         DateTime? expires = null,
-        IEnumerable<Claim>? extraClaims = null)
+        IEnumerable<Claim>? extraClaims = null,
+        bool includeExpiration = true)
     {
         var now = DateTime.UtcNow;
         var claims = new List<Claim>
@@ -181,7 +183,7 @@ public sealed class KeycloakHttpAuthenticationTests
             audience,
             claims,
             now.AddMinutes(-1),
-            expires ?? now.AddMinutes(5),
+            includeExpiration ? expires ?? now.AddMinutes(5) : null,
             new SigningCredentials(signingKey, SecurityAlgorithms.RsaSha256));
 
         return new JwtSecurityTokenHandler().WriteToken(token);
