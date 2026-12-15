@@ -29,8 +29,14 @@ internal sealed class VaultConfigurationProvider : ConfigurationProvider
             client.BaseAddress = new Uri(options.Address!.TrimEnd('/') + "/");
 
             var token = Authenticate(client);
-            var secrets = ReadSecrets(client, token);
-            Data = secrets;
+            try
+            {
+                Data = ReadSecrets(client, token);
+            }
+            finally
+            {
+                RevokeToken(client, token);
+            }
         }
         catch (Exception exception) when (exception is not InvalidOperationException)
         {
@@ -82,6 +88,21 @@ internal sealed class VaultConfigurationProvider : ConfigurationProvider
         var values = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         Flatten(data, options.KeyPrefix.Trim(':'), values);
         return values;
+    }
+
+    private static void RevokeToken(HttpClient client, string token)
+    {
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "v1/auth/token/revoke-self");
+            request.Headers.Add("X-Vault-Token", token);
+            using var response = client.Send(request);
+        }
+        catch
+        {
+            // The token is short-lived and expires according to its Vault lease if revocation is unavailable.
+            // Never log the request, response, token, or transport exception.
+        }
     }
 
     private static string EscapePath(string path) =>
