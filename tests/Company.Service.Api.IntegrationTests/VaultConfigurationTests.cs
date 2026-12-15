@@ -164,8 +164,10 @@ public sealed class VaultConfigurationTests
         }
     }
 
-    private static ConfigurationBuilder CreateBuilder() =>
-        new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+    private static ConfigurationBuilder CreateBuilder()
+    {
+        var builder = new ConfigurationBuilder();
+        builder.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Vault:Enabled"] = "true",
             ["Vault:Address"] = "https://vault.test",
@@ -175,6 +177,8 @@ public sealed class VaultConfigurationTests
             ["Vault:SecretPath"] = "services/orders",
             ["Vault:KeyPrefix"] = ""
         });
+        return builder;
+    }
 
     private static StubHandler SuccessfulVaultHandler(string value) =>
         new((request, _) => request.RequestUri!.AbsolutePath.EndsWith("/auth/approle/login")
