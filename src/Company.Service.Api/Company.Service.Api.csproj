@@ -20,6 +20,8 @@
     <JwtBearerVersion Condition="'$(TargetFramework)' == 'net8.0'">8.0.34</JwtBearerVersion>
     <JwtBearerVersion Condition="'$(TargetFramework)' == 'net10.0'">10.0.16</JwtBearerVersion>
     <JwtBearerVersion Condition="'$(TargetFramework)' == 'net11.0'">11.0.1</JwtBearerVersion>
+    <BclCryptographyVersion Condition="'$(TargetFramework)' == 'net10.0'">10.0.16</BclCryptographyVersion>
+    <BclCryptographyVersion Condition="'$(TargetFramework)' == 'net11.0'">11.0.1</BclCryptographyVersion>
   </PropertyGroup>
 
   <ItemGroup>
@@ -29,6 +31,7 @@
     <PackageReference Include="AutoMapper" Version="17.0.0" />
     <PackageReference Include="FluentValidation.DependencyInjectionExtensions" Version="12.2.0" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="$(JwtBearerVersion)" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="$(BclCryptographyVersion)" Condition="'$(BclCryptographyVersion)' != ''" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.NewtonsoftJson" Version="$(MvcNewtonsoftJsonVersion)" />
     <PackageReference Include="Swashbuckle.AspNetCore" Version="$(SwashbuckleVersion)" />
     <PackageReference Include="Swashbuckle.AspNetCore.Newtonsoft" Version="$(SwashbuckleVersion)" />
