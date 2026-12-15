@@ -116,6 +116,8 @@ public sealed class ArchitectureRules
             "Company.Service.Api.Configuration.ServiceLoggingOptionsRegistration",
             "Company.Service.Api.Configuration.RateLimitingConfiguration",
             "Company.Service.Api.Configuration.KeycloakOptionsRegistration",
+            "Company.Service.Api.Configuration.OpenTelemetryOptionsRegistration",
+            "Company.Service.Api.Configuration.OpenTelemetryRegistration",
             "Company.Service.Infrastructure.Secrets.VaultBootstrapConfiguration"
         ];
         ExamineMethods((type, _, called) =>
