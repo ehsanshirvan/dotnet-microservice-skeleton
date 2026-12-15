@@ -137,6 +137,50 @@ public sealed class OpenTelemetryTracingTests
     }
 
     [Fact]
+    public async Task HttpClientInstrumentationInjectsW3CTraceParentHeader()
+    {
+        string? receivedTraceParent = null;
+
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Application:Name"] = "Test.Service",
+                ["OpenTelemetry:Enabled"] = "true",
+                ["OpenTelemetry:OtlpEndpoint"] = "http://127.0.0.1:1",
+                ["OpenTelemetry:Protocol"] = "HttpProtobuf",
+                ["OpenTelemetry:ExporterTimeoutSeconds"] = "1"
+            })
+            .Build();
+
+        using var host = await new HostBuilder()
+            .ConfigureWebHost(webHost => webHost
+                .UseTestServer()
+                .ConfigureServices(services =>
+                {
+                    var options = services.AddOpenTelemetryOptions(configuration, "Testing");
+                    services.AddServiceOpenTelemetry(options);
+                })
+                .Configure(application => application.Run(async context =>
+                {
+                    receivedTraceParent = context.Request.Headers["traceparent"].ToString();
+                    await context.Response.WriteAsync("ok");
+                })))
+            .StartAsync();
+
+        using var client = host.GetTestClient();
+        using var parent = new Activity("outgoing-request").SetIdFormat(ActivityIdFormat.W3C).Start();
+        Assert.NotNull(parent?.Id);
+
+        using var response = await client.GetAsync("/");
+        response.EnsureSuccessStatusCode();
+
+        Assert.False(string.IsNullOrWhiteSpace(receivedTraceParent));
+        Assert.True(ActivityContext.TryParse(receivedTraceParent, null, isRemote: true, out var propagatedContext));
+        Assert.Equal(parent.TraceId, propagatedContext.TraceId);
+        Assert.NotEqual(parent.SpanId, propagatedContext.SpanId);
+    }
+
+    [Fact]
     public void ParsesW3CTraceParentForDistributedContextPropagation()
     {
         const string traceParent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
