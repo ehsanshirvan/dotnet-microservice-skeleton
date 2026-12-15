@@ -3,11 +3,9 @@ using System.Diagnostics;
 using Company.Service.Api.Configuration;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using OpenTelemetry.Trace;
@@ -43,7 +41,8 @@ public sealed class OpenTelemetryTracingTests
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["OpenTelemetry:Enabled"] = "true"
+                ["OpenTelemetry:Enabled"] = "true",
+                ["OpenTelemetry:OtlpEndpoint"] = "http://127.0.0.1:4318"
             })
             .Build();
         var services = new ServiceCollection();
@@ -102,13 +101,31 @@ public sealed class OpenTelemetryTracingTests
         };
         ActivitySource.AddActivityListener(listener);
 
-        var webHost = new WebHostBuilder()
-            .Configure(application => application.Run(async context =>
-                await context.Response.WriteAsync("ok")));
-        using var server = new TestServer(webHost);
-        using var client = server.CreateClient();
-        using var parent = new Activity("incoming-request").SetIdFormat(ActivityIdFormat.W3C).Start();
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Application:Name"] = "Test.Service",
+                ["OpenTelemetry:Enabled"] = "true",
+                ["OpenTelemetry:OtlpEndpoint"] = "http://127.0.0.1:1",
+                ["OpenTelemetry:Protocol"] = "HttpProtobuf",
+                ["OpenTelemetry:ExporterTimeoutSeconds"] = "1"
+            })
+            .Build();
 
+        using var host = await new HostBuilder()
+            .ConfigureWebHost(webHost => webHost
+                .UseTestServer()
+                .ConfigureServices(services =>
+                {
+                    var options = services.AddOpenTelemetryOptions(configuration, Environments.Test);
+                    services.AddServiceOpenTelemetry(options);
+                })
+                .Configure(application => application.Run(async context =>
+                    await context.Response.WriteAsync("ok"))))
+            .StartAsync();
+
+        using var client = host.GetTestClient();
+        using var parent = new Activity("incoming-request").SetIdFormat(ActivityIdFormat.W3C).Start();
         using var response = await client.GetAsync("/");
         response.EnsureSuccessStatusCode();
 
@@ -151,25 +168,36 @@ public sealed class OpenTelemetryTracingTests
     }
 
     [Fact]
-    public void ResourceUsesApplicationIdentityAndConfiguredEnvironment()
+    public void ResourceIdentityUsesApplicationNameAndConfiguredEnvironment()
     {
-        var detector = new OpenTelemetryResourceDetector(
-            Options.Create(new OpenTelemetryOptions
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ServiceVersion = "3.2.1",
-                Environment = "Staging"
-            }),
-            Options.Create(new ServiceIdentityOptions
-            {
-                Name = "Application.ServiceName"
-            }),
-            new TestHostEnvironment());
+                ["Application:Name"] = "Application.ServiceName",
+                ["OpenTelemetry:ServiceVersion"] = "3.2.1",
+                ["OpenTelemetry:Environment"] = "Staging"
+            })
+            .Build();
+        var services = new ServiceCollection();
 
-        var attributes = detector.Detect().Attributes.ToDictionary(attribute => attribute.Key, attribute => attribute.Value);
+        var options = services.AddOpenTelemetryOptions(configuration, Environments.Production);
 
-        Assert.Equal("Application.ServiceName", attributes["service.name"]);
-        Assert.Equal("3.2.1", attributes["service.version"]);
-        Assert.Equal("Staging", attributes["deployment.environment.name"]);
+        Assert.Equal("Application.ServiceName", options.ServiceName);
+        Assert.Equal("3.2.1", options.ServiceVersion);
+        Assert.Equal("Staging", options.Environment);
+    }
+
+    [Fact]
+    public void ResourceEnvironmentFallsBackToHostEnvironment()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>())
+            .Build();
+        var services = new ServiceCollection();
+
+        var options = services.AddOpenTelemetryOptions(configuration, Environments.Staging);
+
+        Assert.Equal(Environments.Staging, options.Environment);
     }
 
     [Fact]
@@ -190,7 +218,7 @@ public sealed class OpenTelemetryTracingTests
             .ConfigureServices((context, services) =>
             {
                 services.AddServiceLoggingOptions(configuration, context.HostingEnvironment);
-                var options = services.AddOpenTelemetryOptions(configuration);
+                var options = services.AddOpenTelemetryOptions(configuration, context.HostingEnvironment.EnvironmentName);
                 services.AddServiceOpenTelemetry(options);
             })
             .Build();
@@ -204,14 +232,6 @@ public sealed class OpenTelemetryTracingTests
 
         tracerProvider.ForceFlush(5000);
         await host.StopAsync();
-    }
-
-    private sealed class TestHostEnvironment : IHostEnvironment
-    {
-        public string EnvironmentName { get; set; } = "Testing";
-        public string ApplicationName { get; set; } = "Test.Service";
-        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
-        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
     }
 
     private sealed class CollectingSink : ILogEventSink
