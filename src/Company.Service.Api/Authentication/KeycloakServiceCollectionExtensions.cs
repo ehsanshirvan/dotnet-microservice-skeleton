@@ -10,11 +10,8 @@ public static class KeycloakServiceCollectionExtensions
 {
     public static IServiceCollection AddKeycloakAuthentication(this IServiceCollection services)
     {
-        services.AddSingleton<IConfigureOptions<JwtBearerOptions>, KeycloakJwtBearerOptionsSetup>();
         services.AddTransient<IClaimsTransformation, KeycloakClaimsTransformation>();
-        services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-            .AddJwtBearer();
-
+        services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
         services.ConfigureOptions<KeycloakJwtBearerOptionsSetup>();
         services.AddAuthorization();
         return services;
