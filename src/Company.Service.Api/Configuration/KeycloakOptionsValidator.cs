@@ -11,15 +11,11 @@ public sealed class KeycloakOptionsValidator : IValidateOptions<KeycloakOptions>
         var failures = new List<string>();
 
         if (!Uri.TryCreate(options.BaseUrl, UriKind.Absolute, out var baseUrl) ||
-            baseUrl.Scheme is not ("http" or "https") ||
+            baseUrl.Scheme != Uri.UriSchemeHttps ||
             !string.IsNullOrEmpty(baseUrl.Query) ||
             !string.IsNullOrEmpty(baseUrl.Fragment))
         {
-            failures.Add("Keycloak:BaseUrl must be an absolute HTTP(S) URL without a query string or fragment.");
-        }
-        else if (options.RequireHttpsMetadata && baseUrl.Scheme != Uri.UriSchemeHttps)
-        {
-            failures.Add("Keycloak:BaseUrl must use HTTPS when RequireHttpsMetadata is enabled.");
+            failures.Add("Keycloak:BaseUrl must be an absolute HTTPS URL without a query string or fragment.");
         }
 
         if (string.IsNullOrWhiteSpace(options.Realm))
