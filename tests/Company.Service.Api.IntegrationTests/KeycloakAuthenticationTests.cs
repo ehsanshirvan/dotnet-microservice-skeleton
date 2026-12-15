@@ -2,12 +2,39 @@ using System.Security.Claims;
 using Company.Service.Api.Authentication;
 using Company.Service.Api.Configuration;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Xunit;
 
 namespace Company.Service.Api.IntegrationTests;
 
 public sealed class KeycloakAuthenticationTests
 {
+    [Fact]
+    public void JwtBearerOptionsUseTypedKeycloakSettingsAndEnableSigningKeyRefresh()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Keycloak:Enabled"] = "true",
+            ["Keycloak:BaseUrl"] = "https://identity.example.com/auth",
+            ["Keycloak:Realm"] = "company",
+            ["Keycloak:Audience"] = "orders-api"
+        }).Build();
+        var services = new ServiceCollection();
+        services.AddKeycloakOptions(configuration);
+        services.AddKeycloakAuthentication();
+        using var provider = services.BuildServiceProvider();
+
+        var options = provider.GetRequiredService<IOptionsMonitor<JwtBearerOptions>>()
+            .Get(JwtBearerDefaults.AuthenticationScheme);
+
+        Assert.Equal("https://identity.example.com/auth/realms/company", options.Authority);
+        Assert.Equal("orders-api", options.Audience);
+        Assert.True(options.RefreshOnIssuerKeyNotFound);
+        Assert.False(options.MapInboundClaims);
+    }
+
     [Fact]
     public void AuthorityPreservesProxyPathAndEscapesRealm()
     {
