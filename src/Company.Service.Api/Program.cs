@@ -27,10 +27,7 @@ try
     builder.Services.AddServiceRedisCache(builder.Configuration);
     builder.Services.AddHealthChecks();
     builder.Services.AddServiceRateLimiting(builder.Configuration);
-    builder.Services.AddOptions<KeycloakOptions>()
-        .Bind(builder.Configuration.GetSection(KeycloakOptions.SectionName))
-        .ValidateOnStart();
-    builder.Services.AddSingleton<IValidateOptions<KeycloakOptions>, KeycloakOptionsValidator>();
+    builder.Services.AddKeycloakOptions(builder.Configuration);
     builder.Services.AddKeycloakAuthentication();
     builder.Services.AddAutoMapper(static _ => { }, typeof(Program).Assembly);
     builder.Services.AddValidatorsFromAssemblyContaining<Program>();
