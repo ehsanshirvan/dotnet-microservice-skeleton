@@ -1,16 +1,17 @@
 # Keycloak authentication
 
-The API can validate Keycloak-issued OAuth 2.0 / OpenID Connect access tokens using ASP.NET Core JWT bearer authentication. Authentication is opt-in so existing generated services and endpoints retain their current behavior until configured.
+The API validates Keycloak-issued OAuth 2.0 / OpenID Connect access tokens using ASP.NET Core JWT bearer authentication. Authentication is opt-in so existing generated services and endpoints retain their current behavior until configured.
 
 ## Configuration
 
-Set the following values in API configuration (environment variables are supported):
+Configure the Keycloak server root URL and realm separately. The API derives the OpenID Connect authority as {BaseUrl}/realms/{Realm}.
 
 ```json
 {
   "Keycloak": {
     "Enabled": true,
-    "Authority": "https://identity.example.com/realms/company",
+    "BaseUrl": "https://identity.example.com",
+    "Realm": "company",
     "Audience": "company-service",
     "RequireHttpsMetadata": true,
     "ValidateIssuer": true,
@@ -22,9 +23,18 @@ Set the following values in API configuration (environment variables are support
 }
 ```
 
-Authority is the realm issuer URL, not the Keycloak server root. Audience must match the audience claim emitted for this API; configure an audience mapper/client scope in Keycloak when necessary. Do not disable issuer, audience, lifetime, or HTTPS metadata validation in production.
+For this example, the derived authority is https://identity.example.com/realms/company. If Keycloak is hosted under a reverse-proxy context path (for example https://identity.example.com/auth), include that path in BaseUrl; the derived authority will preserve it.
 
-Use environment variables or the approved configuration provider for environment-specific values. Do not commit client secrets or access tokens. This API validates bearer tokens; it does not implement a password grant, token endpoint, login UI, refresh-token storage, or Keycloak administration client.
+Environment variables are supported, for example:
+
+- Keycloak__Enabled=true
+- Keycloak__BaseUrl=https://identity.example.com
+- Keycloak__Realm=company
+- Keycloak__Audience=company-service
+
+Audience must match the audience claim emitted for this API; configure an audience mapper/client scope in Keycloak when necessary. Do not disable issuer, audience, lifetime, or HTTPS metadata validation in production.
+
+Do not commit client secrets or access tokens. This API validates bearer tokens; it does not implement a password grant, token endpoint, login UI, refresh-token storage, or Keycloak administration client.
 
 ## Authorization
 
@@ -34,6 +44,6 @@ No global fallback policy is applied; endpoint owners opt in explicitly.
 
 ## Claims and operations
 
-Inbound claim mapping is disabled to preserve Keycloak claim names. The configured name claim defaults to preferred_username. Role transformation supports realm_access.roles and resource_access.<client>.roles access-token structures. The JWT bearer handler obtains discovery metadata and signing keys from the realm; token validation is local and does not call Keycloak for every request.
+Inbound claim mapping is disabled to preserve Keycloak claim names. The configured name claim defaults to preferred_username. Role transformation supports realm_access.roles and resource_access.<client>.roles access-token structures. The JWT bearer handler obtains discovery metadata and signing keys from the derived realm authority; token validation is local and does not call Keycloak for every request.
 
 Configure the Keycloak client/audience mapper and token roles in the realm; the skeleton does not provision realms or clients. Ensure the API can reach the authority endpoint over TLS.
