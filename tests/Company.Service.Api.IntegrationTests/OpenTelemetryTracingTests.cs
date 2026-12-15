@@ -117,7 +117,7 @@ public sealed class OpenTelemetryTracingTests
                 .UseTestServer()
                 .ConfigureServices(services =>
                 {
-                    var options = services.AddOpenTelemetryOptions(configuration, Environments.Test);
+                    var options = services.AddOpenTelemetryOptions(configuration, "Testing");
                     services.AddServiceOpenTelemetry(options);
                 })
                 .Configure(application => application.Run(async context =>
