@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using Company.Service.Infrastructure.Configuration;
+using Microsoft.Extensions.Options;
 
 namespace Company.Service.Api.Configuration;
 
@@ -56,12 +57,28 @@ public static class ServiceActivitySources
 
 internal static class OpenTelemetryOptionsRegistration
 {
-    internal static void AddOpenTelemetryOptions(
+    internal static OpenTelemetryOptions AddOpenTelemetryOptions(
         this IServiceCollection services,
         IConfiguration configuration)
     {
+        var snapshot = new OpenTelemetryOptions();
+        configuration.GetSection(OpenTelemetryOptions.SectionName).Bind(snapshot);
+
         services.AddOptions<OpenTelemetryOptions>()
-            .BindAtStartup(configuration.GetSection(OpenTelemetryOptions.SectionName))
+            .Configure(options =>
+            {
+                options.Enabled = snapshot.Enabled;
+                options.ServiceVersion = snapshot.ServiceVersion;
+                options.Environment = snapshot.Environment;
+                options.OtlpEndpoint = snapshot.OtlpEndpoint;
+                options.Protocol = snapshot.Protocol;
+                options.SamplingStrategy = snapshot.SamplingStrategy;
+                options.SamplingRatio = snapshot.SamplingRatio;
+                options.ExporterTimeoutSeconds = snapshot.ExporterTimeoutSeconds;
+                options.AspNetCoreEnabled = snapshot.AspNetCoreEnabled;
+                options.HttpClientEnabled = snapshot.HttpClientEnabled;
+                options.ActivitySourceNames = [.. snapshot.ActivitySourceNames];
+            })
             .ValidateDataAnnotations()
             .Validate(
                 options => !options.Enabled
@@ -78,5 +95,7 @@ internal static class OpenTelemetryOptionsRegistration
                     && options.ActivitySourceNames.Distinct(StringComparer.Ordinal).Count() == options.ActivitySourceNames.Length,
                 "OpenTelemetry:ActivitySourceNames must contain unique, non-empty source names.")
             .ValidateOnStart();
+
+        return snapshot;
     }
 }
