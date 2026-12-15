@@ -38,6 +38,7 @@ internal sealed class KeycloakJwtBearerOptionsSetup(IOptions<KeycloakOptions> ke
         options.Audience = settings.Audience;
         options.RequireHttpsMetadata = settings.RequireHttpsMetadata;
         options.MapInboundClaims = false;
+        options.RefreshOnIssuerKeyNotFound = true;
         options.TokenValidationParameters = new TokenValidationParameters
         {
             ValidateIssuer = settings.ValidateIssuer,
