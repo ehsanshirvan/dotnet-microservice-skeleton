@@ -3,6 +3,7 @@ using System.Diagnostics;
 using Company.Service.Api.Configuration;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -129,8 +130,8 @@ public sealed class OpenTelemetryTracingTests
         using var response = await client.GetAsync("/");
         response.EnsureSuccessStatusCode();
 
-        var clientActivity = Assert.Single(stoppedActivities.Where(activity => activity.Source.Name == "System.Net.Http"));
-        var serverActivity = Assert.Single(stoppedActivities.Where(activity => activity.Source.Name == "Microsoft.AspNetCore"));
+        var clientActivity = Assert.Single(stoppedActivities, activity => activity.Source.Name == "System.Net.Http");
+        var serverActivity = Assert.Single(stoppedActivities, activity => activity.Source.Name == "Microsoft.AspNetCore");
         Assert.Equal(parent!.TraceId, clientActivity.TraceId);
         Assert.Equal(parent.SpanId, clientActivity.ParentSpanId);
         Assert.Equal(clientActivity.TraceId, serverActivity.TraceId);
