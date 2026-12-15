@@ -1,5 +1,5 @@
-using Company.Service.Api.Configuration;
 using Microsoft.Extensions.Options;
+using OpenTelemetry;
 using OpenTelemetry.Exporter;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
@@ -10,29 +10,19 @@ internal static class OpenTelemetryRegistration
 {
     internal static IServiceCollection AddServiceOpenTelemetry(
         this IServiceCollection services,
-        IConfiguration configuration)
+        OpenTelemetryOptions options)
     {
-        if (!configuration.GetValue<bool>($"{OpenTelemetryOptions.SectionName}:Enabled"))
+        if (!options.Enabled)
             return services;
 
+        services.AddSingleton<OpenTelemetryResourceDetector>();
+
         services.AddOpenTelemetry()
-            .WithTracing((serviceProvider, tracing) =>
+            .ConfigureResource(resource =>
+                resource.AddDetector(serviceProvider =>
+                    serviceProvider.GetRequiredService<OpenTelemetryResourceDetector>()))
+            .WithTracing(tracing =>
             {
-                var options = serviceProvider.GetRequiredService<IOptions<OpenTelemetryOptions>>().Value;
-                var application = serviceProvider.GetRequiredService<IOptions<ServiceIdentityOptions>>().Value;
-                var environment = serviceProvider.GetRequiredService<IHostEnvironment>();
-
-                var environmentName = string.IsNullOrWhiteSpace(options.Environment)
-                    ? environment.EnvironmentName
-                    : options.Environment;
-
-                tracing.ConfigureResource(resource => resource
-                    .AddService(application.Name, serviceVersion: options.ServiceVersion)
-                    .AddAttributes(
-                    [
-                        new KeyValuePair<string, object>("deployment.environment.name", environmentName)
-                    ]));
-
                 tracing.SetSampler(CreateSampler(options));
 
                 if (options.AspNetCoreEnabled)
@@ -69,4 +59,25 @@ internal static class OpenTelemetryRegistration
                 new ParentBasedSampler(new TraceIdRatioBasedSampler(options.SamplingRatio)),
             _ => throw new InvalidOperationException("Unsupported trace sampling strategy.")
         };
+}
+
+internal sealed class OpenTelemetryResourceDetector(
+    IOptions<OpenTelemetryOptions> options,
+    IOptions<ServiceIdentityOptions> application,
+    IHostEnvironment environment) : IResourceDetector
+{
+    public Resource Detect()
+    {
+        var environmentName = string.IsNullOrWhiteSpace(options.Value.Environment)
+            ? environment.EnvironmentName
+            : options.Value.Environment;
+
+        return ResourceBuilder.CreateEmpty()
+            .AddService(application.Value.Name, serviceVersion: options.Value.ServiceVersion)
+            .AddAttributes(
+            [
+                new KeyValuePair<string, object>("deployment.environment.name", environmentName)
+            ])
+            .Build();
+    }
 }
