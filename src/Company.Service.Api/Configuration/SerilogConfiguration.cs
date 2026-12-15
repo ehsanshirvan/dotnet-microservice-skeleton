@@ -23,6 +23,7 @@ internal static class SerilogConfiguration
         return loggerConfiguration
             .MinimumLevel.Is(logging.MinimumLevel)
             .Enrich.FromLogContext()
+            .Enrich.With<TraceContextLogEnricher>()
             .Enrich.WithProperty(
                 "Application",
                 application.Name)
