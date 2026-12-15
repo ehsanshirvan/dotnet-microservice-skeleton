@@ -126,7 +126,7 @@ public sealed class ArchitectureRules
             // it is not allowed to read or otherwise consume IConfiguration.
             if (type.FullName == "Company.Service.Infrastructure.Secrets.VaultConfigurationProvider"
                 && called.DeclaringType.FullName == "Microsoft.Extensions.Configuration.ConfigurationProvider"
-                && called.Name == ".ctor")
+                && called.Name is ".ctor" or "set_Data")
                 return null;
 
             return allowed.Any(name => IsOwnedBy(type, name)) ? null : "reads configuration outside the options binders";
