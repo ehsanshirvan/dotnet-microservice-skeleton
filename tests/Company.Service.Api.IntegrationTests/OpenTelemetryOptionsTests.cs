@@ -61,7 +61,7 @@ public sealed class OpenTelemetryOptionsTests
         Assert.Equal(0.25, options.SamplingRatio);
         Assert.Equal("2.3.4", options.ServiceVersion);
         Assert.Equal("Staging", options.Environment);
-        Assert.Equal(["Company.Service.Api", "Company.Service.Custom"], options.ActivitySourceNames);
+        Assert.Equal(new[] { "Company.Service.Api", "Company.Service.Custom" }, options.ActivitySourceNames);
     }
 
     [Theory]
