@@ -48,3 +48,26 @@ No global fallback policy is applied; endpoint owners opt in explicitly.
 Inbound claim mapping is disabled to preserve Keycloak claim names. The configured name claim defaults to preferred_username. Role transformation supports realm_access.roles and resource_access.<client>.roles access-token structures. The JWT bearer handler obtains discovery metadata and signing keys from the derived realm authority. ASP.NET Core refreshes discovery/signing-key metadata when an unknown signing key is encountered; token validation is local and does not call Keycloak for every request.
 
 Configure the Keycloak client/audience mapper and token roles in the realm; the skeleton does not provision realms or clients. Ensure the API can reach the authority endpoint over TLS.
+
+## Application user context and reusable policies
+
+The API registers `ICurrentUserService` as a scoped service. It exposes the current request's subject (`sub`), username (`preferred_username`), email, authenticated state, and distinct role values from the configured `RoleClaimType`. Outside an authenticated request, identity values are null and the role collection is empty.
+
+Example injection:
+
+```csharp
+public sealed class OrdersController(ICurrentUserService currentUser) : ControllerBase
+{
+    [HttpGet("mine")]
+    [Authorize]
+    public IActionResult GetMine() => Ok(new { currentUser.UserId, currentUser.Username });
+}
+```
+
+Register a named role policy in the composition root when the service needs it:
+
+```csharp
+builder.Services.AddKeycloakRolePolicy("OrdersRead", "orders.read");
+```
+
+Then apply `[Authorize(Policy = "OrdersRead")]` to the relevant controller or action. The extension requires an authenticated principal and the configured role claim; it does not create global fallback authorization rules.
