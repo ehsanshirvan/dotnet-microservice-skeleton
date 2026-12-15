@@ -47,7 +47,7 @@ public sealed class VaultConfigurationTests
         const string token = "temporary-token";
         using var handler = new StubHandler((request, _) =>
             request.RequestUri!.AbsolutePath.EndsWith("/auth/approle/login")
-                ? Json(HttpStatusCode.OK, $$$"""{"auth":{"client_token":"{{{token}}}"}}""")
+                ? Json(HttpStatusCode.OK, "{\"auth\":{\"client_token\":\"" + token + "\"}}")
                 : Json(HttpStatusCode.NotFound, """{"errors":["secret path not found"]}"""));
         var provider = new VaultConfigurationProvider(Options(), handler);
 
@@ -183,7 +183,7 @@ public sealed class VaultConfigurationTests
     private static StubHandler SuccessfulVaultHandler(string value) =>
         new((request, _) => request.RequestUri!.AbsolutePath.EndsWith("/auth/approle/login")
             ? Json(HttpStatusCode.OK, """{"auth":{"client_token":"temporary-token"}}""")
-            : Json(HttpStatusCode.OK, $$$"""{"data":{"data":{"Feature":{"Value":"{{{value}}}","Environment":"vault"}}}}"""));
+            : Json(HttpStatusCode.OK, "{\"data\":{\"data\":{\"Feature\":{\"Value\":\"" + value + "\",\"Environment\":\"vault\"}}}}"));
 
     private static ConfigurationRoot BuildConfiguration(HttpMessageHandler handler)
     {
