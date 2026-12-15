@@ -114,7 +114,7 @@ public sealed class VaultConfigurationTests
             while (!string.IsNullOrEmpty(await reader.ReadLineAsync())) { }
 
             var redirect = Encoding.ASCII.GetBytes(
-                $"HTTP/1.1 302 Found\\r\\nLocation: http://127.0.0.1:{destinationPort}/redirect-target\\r\\nContent-Length: 0\\r\\nConnection: close\\r\\n\\r\\n");
+                $"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{destinationPort}/redirect-target\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
             await stream.WriteAsync(redirect);
         });
 
@@ -129,7 +129,7 @@ public sealed class VaultConfigurationTests
                 while (!string.IsNullOrEmpty(await reader.ReadLineAsync())) { }
 
                 var response = Encoding.ASCII.GetBytes(
-                    "HTTP/1.1 200 OK\\r\\nContent-Length: 0\\r\\nConnection: close\\r\\n\\r\\n");
+                    "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                 await stream.WriteAsync(response);
                 return true;
             }
