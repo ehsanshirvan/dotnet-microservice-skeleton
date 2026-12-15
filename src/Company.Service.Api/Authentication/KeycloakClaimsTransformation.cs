@@ -26,12 +26,12 @@ public sealed class KeycloakClaimsTransformation : IClaimsTransformation
                 .Select(static claim => claim.Value)
                 .ToHashSet(StringComparer.Ordinal);
 
-            foreach (var claim in identity.FindAll("realm_access"))
+            foreach (var claim in identity.FindAll("realm_access").ToArray())
                 AddRoles(claim.Value, identity, existing);
 
             if (!string.IsNullOrWhiteSpace(_clientId))
             {
-                foreach (var claim in identity.FindAll("resource_access"))
+                foreach (var claim in identity.FindAll("resource_access").ToArray())
                     AddClientRoles(claim.Value, identity, existing);
             }
         }
