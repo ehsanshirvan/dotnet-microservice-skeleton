@@ -1,5 +1,7 @@
 # Repository instructions for coding agents
 
+Read and apply the [engineering standard](skillstandard/SKILL.md) before changing this repository.
+
 ## Work on a branch
 
 - Start from the latest `main` and use a separate branch or worktree for each task. Check open PRs for overlapping work; coordinate before editing the same files.
@@ -15,4 +17,4 @@
 ## Verify changes
 
 - Build with `dotnet build Company.Service.sln -c Release`. The `CLEAN001` guard rejects disallowed project references.
-- Add focused xUnit tests for new behavior and run `dotnet test` once test projects are present. For changes affecting target compatibility, check .NET 8, 10, and 11 using the `SkeletonTargetFramework` override and the corresponding SDK.
+- Add focused xUnit tests for new behavior. For framework or runtime changes, run the .NET 8/10/11 × CQRS compatibility matrix using the SDK and target overrides defined in [GitHub Actions](.github/workflows/skeleton-compatibility.yml).
