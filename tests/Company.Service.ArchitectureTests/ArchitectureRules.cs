@@ -94,7 +94,8 @@ public sealed class ArchitectureRules
                 || (called.DeclaringType.Namespace == "Microsoft.Extensions.DependencyInjection"
                     && called.Name is "AddHttpClient" or "AddTypedClient" or "ConfigureHttpClientDefaults"))
                 return IsOwnedBy(type, typeof(ExternalServiceRegistration).FullName!)
-                    ? null : "registers or creates a client outside ExternalServiceRegistration";
+                    || IsOwnedBy(type, "Company.Service.Infrastructure.Secrets.VaultBootstrapHttpClientFactory")
+                    ? null : "registers or creates a client outside the HTTP registrar or the isolated Vault bootstrap";
             if (called.DeclaringType.Namespace == "Microsoft.Extensions.DependencyInjection"
                 && called.Name is "AddResilienceHandler" or "AddStandardResilienceHandler"
                     or "AddStandardHedgingHandler" or "AddPolicyHandler" or "AddTransientHttpErrorPolicy")
@@ -113,7 +114,8 @@ public sealed class ArchitectureRules
             "Company.Service.Infrastructure.Configuration.StartupOptionsBinding",
             "Company.Service.Infrastructure.Caching.RedisCacheRegistration",
             "Company.Service.Api.Configuration.ServiceLoggingOptionsRegistration",
-            "Company.Service.Api.Configuration.RateLimitingConfiguration"
+            "Company.Service.Api.Configuration.RateLimitingConfiguration",
+            "Company.Service.Infrastructure.Secrets.VaultBootstrapConfiguration"
         ];
         ExamineMethods((type, _, called) =>
         {
