@@ -1,5 +1,8 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using Company.Service.Api.Configuration;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
@@ -83,6 +86,36 @@ public sealed class OpenTelemetryTracingTests
         Assert.NotNull(child);
         Assert.Equal(parent!.TraceId, child!.TraceId);
         Assert.Equal(parent.SpanId, child.ParentSpanId);
+    }
+
+    [Fact]
+    public async Task HttpClientAndAspNetCoreActivitiesPropagateW3CParentContext()
+    {
+        var stoppedActivities = new ConcurrentBag<Activity>();
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name is "System.Net.Http" or "Microsoft.AspNetCore",
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = activity => stoppedActivities.Add(activity)
+        };
+        ActivitySource.AddActivityListener(listener);
+
+        var webHost = new WebHostBuilder()
+            .Configure(application => application.Run(async context =>
+                await context.Response.WriteAsync("ok")));
+        using var server = new TestServer(webHost);
+        using var client = server.CreateClient();
+        using var parent = new Activity("incoming-request").SetIdFormat(ActivityIdFormat.W3C).Start();
+
+        using var response = await client.GetAsync("/");
+        response.EnsureSuccessStatusCode();
+
+        var clientActivity = Assert.Single(stoppedActivities.Where(activity => activity.Source.Name == "System.Net.Http"));
+        var serverActivity = Assert.Single(stoppedActivities.Where(activity => activity.Source.Name == "Microsoft.AspNetCore"));
+        Assert.Equal(parent!.TraceId, clientActivity.TraceId);
+        Assert.Equal(parent.SpanId, clientActivity.ParentSpanId);
+        Assert.Equal(clientActivity.TraceId, serverActivity.TraceId);
+        Assert.Equal(clientActivity.SpanId, serverActivity.ParentSpanId);
     }
 
     [Fact]
