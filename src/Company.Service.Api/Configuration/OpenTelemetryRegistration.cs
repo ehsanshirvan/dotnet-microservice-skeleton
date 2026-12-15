@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Options;
 using OpenTelemetry.Exporter;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
@@ -14,12 +13,15 @@ internal static class OpenTelemetryRegistration
         if (!options.Enabled)
             return services;
 
-        services.AddSingleton<OpenTelemetryResourceDetector>();
-
         services.AddOpenTelemetry()
-            .ConfigureResource(resource =>
-                resource.AddDetector(serviceProvider =>
-                    serviceProvider.GetRequiredService<OpenTelemetryResourceDetector>()))
+            .ConfigureResource(resource => resource
+                .AddService(options.ServiceName, serviceVersion: options.ServiceVersion)
+                .AddAttributes(
+                [
+                    new KeyValuePair<string, object>(
+                        "deployment.environment.name",
+                        options.Environment ?? "Production")
+                ]))
             .WithTracing(tracing =>
             {
                 tracing.SetSampler(CreateSampler(options));
@@ -58,36 +60,4 @@ internal static class OpenTelemetryRegistration
                 new ParentBasedSampler(new TraceIdRatioBasedSampler(options.SamplingRatio)),
             _ => throw new InvalidOperationException("Unsupported trace sampling strategy.")
         };
-}
-
-internal sealed class OpenTelemetryResourceDetector : IResourceDetector
-{
-    private readonly IOptions<OpenTelemetryOptions> _options;
-    private readonly IOptions<ServiceIdentityOptions> _application;
-    private readonly IHostEnvironment _environment;
-
-    public OpenTelemetryResourceDetector(
-        IOptions<OpenTelemetryOptions> options,
-        IOptions<ServiceIdentityOptions> application,
-        IHostEnvironment environment)
-    {
-        _options = options;
-        _application = application;
-        _environment = environment;
-    }
-
-    public Resource Detect()
-    {
-        var environmentName = string.IsNullOrWhiteSpace(_options.Value.Environment)
-            ? _environment.EnvironmentName
-            : _options.Value.Environment;
-
-        return ResourceBuilder.CreateEmpty()
-            .AddService(_application.Value.Name, serviceVersion: _options.Value.ServiceVersion)
-            .AddAttributes(
-            [
-                new KeyValuePair<string, object>("deployment.environment.name", environmentName)
-            ])
-            .Build();
-    }
 }
