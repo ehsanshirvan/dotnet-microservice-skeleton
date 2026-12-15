@@ -91,7 +91,7 @@ public sealed class KeycloakAuthenticationTests
             expired ? DateTime.UtcNow.AddMinutes(-5) : DateTime.UtcNow.AddMinutes(5));
         var handler = new JwtSecurityTokenHandler();
 
-        Assert.Throws<SecurityTokenException>(() =>
+        Assert.ThrowsAny<SecurityTokenException>(() =>
             handler.ValidateToken(token, CreateValidationParameters(key), out _));
     }
 
@@ -102,7 +102,7 @@ public sealed class KeycloakAuthenticationTests
         var validationKey = new SymmetricSecurityKey(RandomNumberGenerator.GetBytes(32));
         var token = CreateToken(signingKey);
 
-        Assert.Throws<SecurityTokenException>(() =>
+        Assert.ThrowsAny<SecurityTokenException>(() =>
             new JwtSecurityTokenHandler().ValidateToken(token, CreateValidationParameters(validationKey), out _));
     }
 
