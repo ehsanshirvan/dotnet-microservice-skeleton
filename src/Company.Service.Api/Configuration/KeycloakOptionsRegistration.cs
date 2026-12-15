@@ -1,4 +1,3 @@
-using Company.Service.Api.Authentication;
 using Microsoft.Extensions.Options;
 
 namespace Company.Service.Api.Configuration;
