@@ -32,6 +32,7 @@ Environment variables are supported, for example:
 - Keycloak__BaseUrl=https://identity.example.com
 - Keycloak__Realm=company
 - Keycloak__Audience=company-service
+- Keycloak__ClientId=company-service
 
 Audience must match the audience claim emitted for this API; configure an audience mapper/client scope in Keycloak when necessary. Do not disable issuer, audience, lifetime, or HTTPS metadata validation in production.
 
