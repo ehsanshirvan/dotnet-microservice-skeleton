@@ -2,6 +2,8 @@ using System.Diagnostics;
 using Company.Service.Api.Configuration;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using OpenTelemetry.Trace;
 using Serilog;
@@ -109,6 +111,45 @@ public sealed class OpenTelemetryTracingTests
         var logEvent = Assert.Single(sink.Events);
         Assert.Equal(activity!.TraceId.ToHexString(), ((ScalarValue)logEvent.Properties["TraceId"]).Value);
         Assert.Equal(activity.SpanId.ToHexString(), ((ScalarValue)logEvent.Properties["SpanId"]).Value);
+    }
+
+    [Fact]
+    public void UnavailableExporterEndpointDoesNotThrowDuringProviderFlush()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["OpenTelemetry:Enabled"] = "true",
+                ["OpenTelemetry:OtlpEndpoint"] = "http://127.0.0.1:1",
+                ["OpenTelemetry:Protocol"] = "HttpProtobuf",
+                ["OpenTelemetry:ExporterTimeoutSeconds"] = "1"
+            })
+            .Build();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddOpenTelemetryOptions(configuration);
+        services.AddSingleton<IOptions<ServiceIdentityOptions>>(Options.Create(new ServiceIdentityOptions
+        {
+            Name = "Test.Service"
+        }));
+        services.AddSingleton<IHostEnvironment>(new TestHostEnvironment());
+        services.AddServiceOpenTelemetry(configuration);
+
+        using var provider = services.BuildServiceProvider();
+        var tracerProvider = provider.GetRequiredService<TracerProvider>();
+        using var source = new ActivitySource(ServiceActivitySources.Default);
+        using var activity = source.StartActivity("unavailable-exporter-test");
+
+        Assert.NotNull(activity);
+        tracerProvider.ForceFlush(5000);
+    }
+
+    private sealed class TestHostEnvironment : IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = "Testing";
+        public string ApplicationName { get; set; } = "Test.Service";
+        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
     }
 
     private sealed class CollectingSink : ILogEventSink
