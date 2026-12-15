@@ -26,7 +26,8 @@ public sealed class OpenTelemetryTracingTests
             .Build();
         var services = new ServiceCollection();
 
-        services.AddServiceOpenTelemetry(configuration);
+        var options = services.AddOpenTelemetryOptions(configuration);
+        services.AddServiceOpenTelemetry(options);
 
         Assert.DoesNotContain(services, descriptor => descriptor.ServiceType == typeof(TracerProvider));
     }
@@ -42,7 +43,8 @@ public sealed class OpenTelemetryTracingTests
             .Build();
         var services = new ServiceCollection();
 
-        services.AddServiceOpenTelemetry(configuration);
+        var options = services.AddOpenTelemetryOptions(configuration);
+        services.AddServiceOpenTelemetry(options);
 
         Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(TracerProvider));
     }
@@ -127,13 +129,13 @@ public sealed class OpenTelemetryTracingTests
             .Build();
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddOpenTelemetryOptions(configuration);
+        var options = services.AddOpenTelemetryOptions(configuration);
         services.AddSingleton<IOptions<ServiceIdentityOptions>>(Options.Create(new ServiceIdentityOptions
         {
             Name = "Test.Service"
         }));
         services.AddSingleton<IHostEnvironment>(new TestHostEnvironment());
-        services.AddServiceOpenTelemetry(configuration);
+        services.AddServiceOpenTelemetry(options);
 
         using var provider = services.BuildServiceProvider();
         var tracerProvider = provider.GetRequiredService<TracerProvider>();
