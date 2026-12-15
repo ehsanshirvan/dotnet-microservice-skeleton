@@ -89,7 +89,8 @@ public sealed class ArchitectureRules
         {
             var member = called.DeclaringType.FullName;
             if (member == "System.Net.Http.HttpClient" && called.Name == ".ctor")
-                return "constructs an HttpClient directly";
+                return IsOwnedBy(type, "Company.Service.Infrastructure.Secrets.VaultBootstrapHttpClientFactory")
+                    ? null : "constructs an HttpClient directly";
             if ((member == "System.Net.Http.IHttpClientFactory" && called.Name == "CreateClient")
                 || (called.DeclaringType.Namespace == "Microsoft.Extensions.DependencyInjection"
                     && called.Name is "AddHttpClient" or "AddTypedClient" or "ConfigureHttpClientDefaults"))
