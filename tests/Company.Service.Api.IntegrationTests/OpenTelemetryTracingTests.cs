@@ -93,6 +93,7 @@ public sealed class OpenTelemetryTracingTests
     public async Task HttpClientAndAspNetCoreActivitiesPropagateW3CParentContext()
     {
         ActivityContext? serverActivityContext = null;
+        ActivitySpanId? serverParentSpanId = null;
         string? receivedTraceParent = null;
 
         var configuration = new ConfigurationBuilder()
@@ -117,6 +118,7 @@ public sealed class OpenTelemetryTracingTests
                 .Configure(application => application.Run(async context =>
                 {
                     serverActivityContext = Activity.Current?.Context;
+                    serverParentSpanId = Activity.Current?.ParentSpanId;
                     receivedTraceParent = context.Request.Headers["traceparent"].ToString();
                     await context.Response.WriteAsync("ok");
                 })))
@@ -135,7 +137,7 @@ public sealed class OpenTelemetryTracingTests
         Assert.Equal(parent!.TraceId, propagatedContext.TraceId);
         Assert.NotEqual(parent.SpanId, propagatedContext.SpanId);
         Assert.Equal(propagatedContext.TraceId, serverActivityContext.Value.TraceId);
-        Assert.Equal(propagatedContext.SpanId, serverActivityContext.Value.ParentSpanId);
+        Assert.Equal(propagatedContext.SpanId, serverParentSpanId);
     }
 
     [Fact]
