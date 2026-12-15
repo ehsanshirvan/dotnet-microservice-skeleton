@@ -89,7 +89,8 @@ public sealed class ArchitectureRules
         {
             var member = called.DeclaringType.FullName;
             if (member == "System.Net.Http.HttpClient" && called.Name == ".ctor")
-                return "constructs an HttpClient directly";
+                return IsOwnedBy(type, "Company.Service.Infrastructure.Secrets.VaultBootstrapHttpClientFactory")
+                    ? null : "constructs an HttpClient directly";
             if ((member == "System.Net.Http.IHttpClientFactory" && called.Name == "CreateClient")
                 || (called.DeclaringType.Namespace == "Microsoft.Extensions.DependencyInjection"
                     && called.Name is "AddHttpClient" or "AddTypedClient" or "ConfigureHttpClientDefaults"))
@@ -114,12 +115,17 @@ public sealed class ArchitectureRules
             "Company.Service.Infrastructure.Caching.RedisCacheRegistration",
             "Company.Service.Api.Configuration.ServiceLoggingOptionsRegistration",
             "Company.Service.Api.Configuration.RateLimitingConfiguration",
-            "Company.Service.Api.Configuration.KeycloakOptionsRegistration"
+            "Company.Service.Api.Configuration.KeycloakOptionsRegistration",
+            "Company.Service.Infrastructure.Secrets.VaultBootstrapConfiguration"
         ];
         ExamineMethods((type, _, called) =>
         {
             if (!IsConfigurationType(called.DeclaringType))
                 return null;
+
+            if (IsAllowedVaultConfigurationProviderCall(type, called))
+                return null;
+
             return allowed.Any(name => IsOwnedBy(type, name)) ? null : "reads configuration outside the options binders";
         });
 
@@ -157,9 +163,40 @@ public sealed class ArchitectureRules
         });
     }
 
-    private static bool IsConfigurationType(TypeReference type) =>
-        type.GetElementType().Namespace == "Microsoft.Extensions.Configuration"
-        || type is GenericInstanceType instance && instance.GenericArguments.Any(IsConfigurationType);
+    internal static bool IsAllowedVaultConfigurationProviderCall(TypeDefinition owner, MethodReference called) =>
+        owner.FullName == "Company.Service.Infrastructure.Secrets.VaultConfigurationProvider"
+        && called.DeclaringType.GetElementType().FullName == "Microsoft.Extensions.Configuration.ConfigurationProvider"
+        && called.Name is ".ctor" or "set_Data";
+
+    private static bool IsConfigurationType(TypeReference type)
+    {
+        var elementType = type.GetElementType();
+        return elementType.Namespace == "Microsoft.Extensions.Configuration"
+            || type is GenericInstanceType instance && instance.GenericArguments.Any(IsConfigurationType);
+    }
+
+    [Fact]
+    public void ConfigurationProviderExceptionsAreLimitedToVaultProviderConstructorAndDataSetter()
+    {
+        using var module = ModuleDefinition.CreateModule("ArchitectureRuleFixture", ModuleKind.Dll);
+        var configurationProvider = new TypeReference(
+            "Microsoft.Extensions.Configuration", "ConfigurationProvider", module, module.TypeSystem.CoreLibrary);
+        var vaultProvider = new TypeDefinition(
+            "Company.Service.Infrastructure.Secrets", "VaultConfigurationProvider",
+            Mono.Cecil.TypeAttributes.Class, configurationProvider);
+        var unrelatedProvider = new TypeDefinition(
+            "Company.Service.Infrastructure.Secrets", "UnrelatedConfigurationProvider",
+            Mono.Cecil.TypeAttributes.Class, configurationProvider);
+        var constructor = new MethodReference(".ctor", module.TypeSystem.Void, configurationProvider);
+        var dataSetter = new MethodReference("set_Data", module.TypeSystem.Void, configurationProvider);
+        var load = new MethodReference("Load", module.TypeSystem.Void, configurationProvider);
+
+        Assert.True(IsAllowedVaultConfigurationProviderCall(vaultProvider, constructor));
+        Assert.True(IsAllowedVaultConfigurationProviderCall(vaultProvider, dataSetter));
+        Assert.False(IsAllowedVaultConfigurationProviderCall(unrelatedProvider, constructor));
+        Assert.False(IsAllowedVaultConfigurationProviderCall(unrelatedProvider, dataSetter));
+        Assert.False(IsAllowedVaultConfigurationProviderCall(vaultProvider, load));
+    }
 
     private static IEnumerable<Type> OwnTypes() => Layers.SelectMany(layer => layer.GetTypes());
 

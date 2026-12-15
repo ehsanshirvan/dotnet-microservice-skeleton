@@ -56,7 +56,7 @@ public sealed class KeycloakHttpAuthenticationTests
 
         foreach (var token in cases)
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, "/test/keycloak/authenticated");
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/test/keycloak/authenticated");
             request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
             using var response = await client.SendAsync(request);
             Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
@@ -70,7 +70,7 @@ public sealed class KeycloakHttpAuthenticationTests
         using var client = factory.CreateClient();
         var token = CreateToken();
 
-        using var authenticatedRequest = CreateRequest("/test/keycloak/authenticated", token);
+        using var authenticatedRequest = CreateRequest("/api/v1/test/keycloak/authenticated", token);
         using var authenticatedResponse = await client.SendAsync(authenticatedRequest);
         using var roleRequest = CreateRequest("/api/v1/test/keycloak/role", token);
         using var roleResponse = await client.SendAsync(roleRequest);
@@ -89,7 +89,7 @@ public sealed class KeycloakHttpAuthenticationTests
         [
             new Claim("resource_access", """{"test-api":{"roles":["orders.read"]}}""")
         ]);
-        using var allowedResponse = await client.SendAsync(CreateRequest("/test/keycloak/role", allowedToken));
+        using var allowedResponse = await client.SendAsync(CreateRequest("/api/v1/test/keycloak/role", allowedToken));
         Assert.Equal(HttpStatusCode.OK, allowedResponse.StatusCode);
 
         var untrustedSources = new[]
@@ -102,7 +102,7 @@ public sealed class KeycloakHttpAuthenticationTests
         foreach (var claim in untrustedSources)
         {
             var token = CreateToken(extraClaims: [claim]);
-            using var response = await client.SendAsync(CreateRequest("/test/keycloak/role", token));
+            using var response = await client.SendAsync(CreateRequest("/api/v1/test/keycloak/role", token));
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         }
     }
@@ -113,7 +113,7 @@ public sealed class KeycloakHttpAuthenticationTests
         using var factory = CreateFactory(enabled: false);
         using var client = factory.CreateClient();
 
-        using var response = await client.GetAsync("/test/keycloak/authenticated");
+        using var response = await client.GetAsync("/api/v1/test/keycloak/authenticated");
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
@@ -182,7 +182,7 @@ public sealed class KeycloakHttpAuthenticationTests
             issuer,
             audience,
             claims,
-            now.AddMinutes(-1),
+            expires.HasValue && expires.Value <= now ? expires.Value.AddMinutes(-1) : now.AddMinutes(-1),
             includeExpiration ? expires ?? now.AddMinutes(5) : null,
             new SigningCredentials(signingKey, SecurityAlgorithms.RsaSha256));
 
