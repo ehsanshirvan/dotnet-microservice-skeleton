@@ -95,8 +95,7 @@ public sealed class ArchitectureRules
                 || (called.DeclaringType.Namespace == "Microsoft.Extensions.DependencyInjection"
                     && called.Name is "AddHttpClient" or "AddTypedClient" or "ConfigureHttpClientDefaults"))
                 return IsOwnedBy(type, typeof(ExternalServiceRegistration).FullName!)
-                    || IsOwnedBy(type, "Company.Service.Infrastructure.Secrets.VaultBootstrapHttpClientFactory")
-                    ? null : "registers or creates a client outside the HTTP registrar or the isolated Vault bootstrap";
+                    ? null : "registers or creates a client outside ExternalServiceRegistration";
             if (called.DeclaringType.Namespace == "Microsoft.Extensions.DependencyInjection"
                 && called.Name is "AddResilienceHandler" or "AddStandardResilienceHandler"
                     or "AddStandardHedgingHandler" or "AddPolicyHandler" or "AddTransientHttpErrorPolicy")
@@ -116,14 +115,20 @@ public sealed class ArchitectureRules
             "Company.Service.Infrastructure.Caching.RedisCacheRegistration",
             "Company.Service.Api.Configuration.ServiceLoggingOptionsRegistration",
             "Company.Service.Api.Configuration.RateLimitingConfiguration",
-            "Company.Service.Infrastructure.Secrets.VaultBootstrapConfiguration",
-            // The provider derives from ConfigurationProvider; this exception only covers its base constructor call.
-            "Company.Service.Infrastructure.Secrets.VaultConfigurationProvider"
+            "Company.Service.Infrastructure.Secrets.VaultBootstrapConfiguration"
         ];
         ExamineMethods((type, _, called) =>
         {
             if (!IsConfigurationType(called.DeclaringType))
                 return null;
+
+            // VaultConfigurationProvider only invokes this framework base constructor;
+            // it is not allowed to read or otherwise consume IConfiguration.
+            if (type.FullName == "Company.Service.Infrastructure.Secrets.VaultConfigurationProvider"
+                && called.DeclaringType.FullName == "Microsoft.Extensions.Configuration.ConfigurationProvider"
+                && called.Name == ".ctor")
+                return null;
+
             return allowed.Any(name => IsOwnedBy(type, name)) ? null : "reads configuration outside the options binders";
         });
 
