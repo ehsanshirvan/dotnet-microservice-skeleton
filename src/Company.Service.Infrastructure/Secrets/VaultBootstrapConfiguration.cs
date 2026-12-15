@@ -44,19 +44,28 @@ public static class VaultBootstrapConfiguration
 
     private static VaultOptions ReadOptions(IConfigurationBuilder builder)
     {
-        using var configuration = builder.Build();
-        var section = configuration.GetSection(VaultOptions.SectionName);
-        return new VaultOptions
+        var configuration = builder.Build();
+        try
         {
-            Enabled = section.GetValue<bool>(nameof(VaultOptions.Enabled)),
-            Address = section[nameof(VaultOptions.Address)],
-            RoleId = section[nameof(VaultOptions.RoleId)],
-            SecretId = section[nameof(VaultOptions.SecretId)],
-            MountPath = section[nameof(VaultOptions.MountPath)] ?? "secret",
-            SecretPath = section[nameof(VaultOptions.SecretPath)] ?? "application",
-            KeyPrefix = section[nameof(VaultOptions.KeyPrefix)] ?? "",
-            FailOnError = section.GetValue(nameof(VaultOptions.FailOnError), true)
-        };
+            var section = configuration.GetSection(VaultOptions.SectionName);
+            return new VaultOptions
+            {
+                Enabled = section.GetValue<bool>(nameof(VaultOptions.Enabled)),
+                Address = section[nameof(VaultOptions.Address)],
+                RoleId = section[nameof(VaultOptions.RoleId)],
+                SecretId = section[nameof(VaultOptions.SecretId)],
+                MountPath = section[nameof(VaultOptions.MountPath)] ?? "secret",
+                SecretPath = section[nameof(VaultOptions.SecretPath)] ?? "application",
+                KeyPrefix = section[nameof(VaultOptions.KeyPrefix)] ?? "",
+                FailOnError = section.GetValue(nameof(VaultOptions.FailOnError), true)
+            };
+        }
+        finally
+        {
+            // ConfigurationManager is both the live builder and root; never dispose the host's configuration.
+            if (!ReferenceEquals(configuration, builder) && configuration is IDisposable disposable)
+                disposable.Dispose();
+        }
     }
 
     private sealed class VaultConfigurationSource(
