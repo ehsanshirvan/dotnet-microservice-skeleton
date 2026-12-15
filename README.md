@@ -36,7 +36,7 @@ Do not write passwords, access tokens, secrets, or sensitive request/response pa
 
 ## Optional HashiCorp Vault configuration
 
-Vault integration is disabled by default. When enabled, the API loads one KV v2 secret during configuration bootstrap using AppRole authentication. The loaded values become part of `IConfiguration`, so existing options binding and service registration can consume them without depending on Vault types.
+Vault integration is disabled by default. When enabled, the API loads one KV v2 secret during the pre-DI configuration bootstrap using the AppRole flow implemented by this integration. These are implementation choices for this optional provider, not a declaration of an organization-wide Vault authentication or secret-path standard. The loaded values become part of `IConfiguration`, so existing options binding and service registration can consume them without depending on Vault types.
 
 Configure non-sensitive settings in `appsettings.json` or environment-specific configuration:
 
@@ -51,9 +51,9 @@ Configure non-sensitive settings in `appsettings.json` or environment-specific c
 
 Supply `Vault:RoleId` and `Vault:SecretId` through the deployment secret mechanism, for example `Vault__RoleId` and `Vault__SecretId` environment variables. Never commit AppRole credentials. Use HTTPS for non-local Vault endpoints; HTTP is accepted only for loopback development.
 
-The provider calls `auth/approle/login`, reads `v1/{mount}/data/{path}`, and imports only the KV v2 `data.data` object. Nested objects become colon-delimited .NET configuration keys. For example, a secret containing `{"ConnectionStrings":{"Redis":"..."}}` supplies `ConnectionStrings:Redis`. KV metadata is not imported. Use `KeyPrefix` to avoid collisions, e.g. `Services:Orders`.
+The bootstrap reads the current configuration snapshot, then places the Vault source below environment-variable and command-line sources. Those deployment-level values therefore override Vault values. The provider calls `auth/approle/login`, reads `v1/{mount}/data/{path}`, and imports only the KV v2 `data.data` object. Nested objects become colon-delimited .NET configuration keys. For example, a secret containing `{"ConnectionStrings":{"Redis":"..."}}` supplies `ConnectionStrings:Redis`. KV metadata is not imported. Use `KeyPrefix` to avoid collisions, e.g. `Services:Orders`.
 
-Vault is read once during startup; configuration changes require a process restart. The AppRole token is held only in memory for the read and is not logged or persisted. This startup-only provider does not implement live reload or token renewal. With `FailOnError=true`, authentication, connectivity, or path errors fail startup with a sanitized message. Set it to `false` only when the service is explicitly allowed to start without Vault-provided values. No Vault registration or gateway discovery is performed by this integration.
+Vault is read once during startup; configuration changes require a process restart. The AppRole token is held only in memory for the read and is not logged or persisted. Automatic HTTP redirects are disabled for the credential-bearing Vault requests. This startup-only provider does not implement live reload or token renewal. With `FailOnError=true`, Vault authentication, connectivity, or response/read errors fail startup with a sanitized message. Set it to `false` only when the service is explicitly allowed to start without Vault-provided values; invalid local Vault settings still fail fast. No Vault registration or gateway discovery is performed by this integration.
 
 ## Build and run
 
