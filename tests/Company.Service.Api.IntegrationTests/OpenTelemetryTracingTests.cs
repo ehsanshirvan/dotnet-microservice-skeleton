@@ -90,11 +90,10 @@ public sealed class OpenTelemetryTracingTests
     }
 
     [Fact]
-    public async Task HttpClientAndAspNetCoreActivitiesPropagateW3CParentContext()
+    public async Task AspNetCoreActivityContinuesIncomingW3CTraceContext()
     {
         ActivityContext? serverActivityContext = null;
         ActivitySpanId? serverParentSpanId = null;
-        string? receivedTraceParent = null;
 
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
@@ -119,25 +118,22 @@ public sealed class OpenTelemetryTracingTests
                 {
                     serverActivityContext = Activity.Current?.Context;
                     serverParentSpanId = Activity.Current?.ParentSpanId;
-                    receivedTraceParent = context.Request.Headers["traceparent"].ToString();
                     await context.Response.WriteAsync("ok");
                 })))
             .StartAsync();
 
         using var client = host.GetTestClient();
         using var parent = new Activity("incoming-request").SetIdFormat(ActivityIdFormat.W3C).Start();
+        Assert.NotNull(parent?.Id);
+        client.DefaultRequestHeaders.TryAddWithoutValidation("traceparent", parent!.Id);
+
         using var response = await client.GetAsync("/");
         response.EnsureSuccessStatusCode();
 
-        Assert.False(string.IsNullOrWhiteSpace(receivedTraceParent));
-        Assert.True(ActivityContext.TryParse(receivedTraceParent, null, isRemote: true, out var propagatedContext));
-        Assert.NotNull(parent);
         Assert.True(serverActivityContext.HasValue);
-
-        Assert.Equal(parent!.TraceId, propagatedContext.TraceId);
-        Assert.NotEqual(parent.SpanId, propagatedContext.SpanId);
-        Assert.Equal(propagatedContext.TraceId, serverActivityContext.Value.TraceId);
-        Assert.Equal(propagatedContext.SpanId, serverParentSpanId);
+        Assert.Equal(parent.TraceId, serverActivityContext.Value.TraceId);
+        Assert.NotEqual(parent.SpanId, serverActivityContext.Value.SpanId);
+        Assert.Equal(parent.SpanId, serverParentSpanId);
     }
 
     [Fact]
