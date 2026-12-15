@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
@@ -11,21 +12,18 @@ internal sealed class VaultConfigurationProvider : ConfigurationProvider
 
     public VaultConfigurationProvider(VaultOptions options, HttpMessageHandler? messageHandler = null)
     {
-        this.options = options;
+        this.options = options ?? throw new ArgumentNullException(nameof(options));
         this.messageHandler = messageHandler;
     }
 
     public override void Load()
     {
+        options.Validate();
         if (!options.Enabled) return;
 
         try
         {
-            options.Validate();
-            using var client = messageHandler is null
-                ? new HttpClient()
-                : new HttpClient(messageHandler, disposeHandler: false);
-            client.Timeout = TimeSpan.FromSeconds(10);
+            using var client = VaultBootstrapHttpClientFactory.CreateClient(messageHandler);
             client.BaseAddress = new Uri(options.Address!.TrimEnd('/') + "/");
 
             var token = Authenticate(client);
@@ -38,12 +36,13 @@ internal sealed class VaultConfigurationProvider : ConfigurationProvider
                 RevokeToken(client, token);
             }
         }
-        catch (Exception exception) when (exception is not InvalidOperationException)
+        catch (Exception)
         {
             if (options.FailOnError)
-                throw new InvalidOperationException("Unable to load application configuration from HashiCorp Vault. Check Vault connectivity, AppRole credentials, and the configured KV v2 path.");
+                throw new InvalidOperationException(
+                    "Unable to load application configuration from HashiCorp Vault. Check Vault connectivity, AppRole credentials, and the configured KV v2 path.");
 
-            Data = new Dictionary<string, string?>();
+            Data = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         }
     }
 
@@ -63,7 +62,7 @@ internal sealed class VaultConfigurationProvider : ConfigurationProvider
         if (!document.RootElement.TryGetProperty("auth", out var auth)
             || !auth.TryGetProperty("client_token", out var token)
             || string.IsNullOrWhiteSpace(token.GetString()))
-            throw new InvalidOperationException("Vault AppRole authentication response did not contain a client token.");
+            throw new InvalidDataException("Vault AppRole authentication response did not contain a client token.");
 
         return token.GetString()!;
     }
@@ -83,7 +82,7 @@ internal sealed class VaultConfigurationProvider : ConfigurationProvider
         if (!document.RootElement.TryGetProperty("data", out var outer)
             || !outer.TryGetProperty("data", out var data)
             || data.ValueKind != JsonValueKind.Object)
-            throw new InvalidOperationException("Vault KV v2 response did not contain a data object.");
+            throw new InvalidDataException("Vault KV v2 response did not contain a data object.");
 
         var values = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         Flatten(data, options.KeyPrefix.Trim(':'), values);
@@ -100,7 +99,7 @@ internal sealed class VaultConfigurationProvider : ConfigurationProvider
         }
         catch
         {
-            // The token is short-lived and expires according to its Vault lease if revocation is unavailable.
+            // The token expires according to its Vault lease if revocation is unavailable.
             // Never log the request, response, token, or transport exception.
         }
     }
@@ -113,23 +112,7 @@ internal sealed class VaultConfigurationProvider : ConfigurationProvider
         foreach (var property in element.EnumerateObject())
         {
             var key = string.IsNullOrEmpty(prefix) ? property.Name : $"{prefix}:{property.Name}";
-            switch (property.Value.ValueKind)
-            {
-                case JsonValueKind.Object:
-                    Flatten(property.Value, key, values);
-                    break;
-                case JsonValueKind.Array:
-                    var index = 0;
-                    foreach (var item in property.Value.EnumerateArray())
-                        FlattenValue(item, $"{key}:{index++}", values);
-                    break;
-                case JsonValueKind.Null:
-                    values[key] = null;
-                    break;
-                default:
-                    values[key] = property.Value.ToString();
-                    break;
-            }
+            FlattenValue(property.Value, key, values);
         }
     }
 
@@ -145,5 +128,22 @@ internal sealed class VaultConfigurationProvider : ConfigurationProvider
         }
         else
             values[key] = element.ValueKind == JsonValueKind.Null ? null : element.ToString();
+    }
+}
+
+internal static class VaultBootstrapHttpClientFactory
+{
+    internal static HttpMessageHandler CreateHandler() => new HttpClientHandler
+    {
+        AllowAutoRedirect = false
+    };
+
+    internal static HttpClient CreateClient(HttpMessageHandler? testHandler = null)
+    {
+        var handler = testHandler ?? CreateHandler();
+        return new HttpClient(handler, disposeHandler: testHandler is null)
+        {
+            Timeout = TimeSpan.FromSeconds(10)
+        };
     }
 }
