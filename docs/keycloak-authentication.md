@@ -45,6 +45,6 @@ No global fallback policy is applied; endpoint owners opt in explicitly.
 
 ## Claims and operations
 
-Inbound claim mapping is disabled to preserve Keycloak claim names. The configured name claim defaults to preferred_username. Role transformation supports realm_access.roles and resource_access.<client>.roles access-token structures. The JWT bearer handler obtains discovery metadata and signing keys from the derived realm authority; token validation is local and does not call Keycloak for every request.
+Inbound claim mapping is disabled to preserve Keycloak claim names. The configured name claim defaults to preferred_username. Role transformation supports realm_access.roles and resource_access.<client>.roles access-token structures. The JWT bearer handler obtains discovery metadata and signing keys from the derived realm authority. ASP.NET Core refreshes discovery/signing-key metadata when an unknown signing key is encountered; token validation is local and does not call Keycloak for every request.
 
 Configure the Keycloak client/audience mapper and token roles in the realm; the skeleton does not provision realms or clients. Ensure the API can reach the authority endpoint over TLS.
