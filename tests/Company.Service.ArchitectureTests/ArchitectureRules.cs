@@ -113,7 +113,8 @@ public sealed class ArchitectureRules
             "Company.Service.Infrastructure.Configuration.StartupOptionsBinding",
             "Company.Service.Infrastructure.Caching.RedisCacheRegistration",
             "Company.Service.Api.Configuration.ServiceLoggingOptionsRegistration",
-            "Company.Service.Api.Configuration.RateLimitingConfiguration"
+            "Company.Service.Api.Configuration.RateLimitingConfiguration",
+            "Company.Service.Api.Configuration.KeycloakOptionsRegistration"
         ];
         ExamineMethods((type, _, called) =>
         {
