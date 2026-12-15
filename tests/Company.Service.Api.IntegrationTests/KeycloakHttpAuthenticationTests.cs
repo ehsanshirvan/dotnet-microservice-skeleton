@@ -2,8 +2,7 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Security.Claims;
 using System.Security.Cryptography;
-using System.Text.Json;
-using Company.Service.Api.Configuration;
+using Asp.Versioning;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
@@ -34,7 +33,7 @@ public sealed class KeycloakHttpAuthenticationTests
         using var factory = CreateFactory();
         using var client = factory.CreateClient();
 
-        using var response = await client.GetAsync("/test/keycloak/authenticated");
+        using var response = await client.GetAsync("/api/v1/test/keycloak/authenticated");
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
@@ -72,7 +71,7 @@ public sealed class KeycloakHttpAuthenticationTests
 
         using var authenticatedRequest = CreateRequest("/test/keycloak/authenticated", token);
         using var authenticatedResponse = await client.SendAsync(authenticatedRequest);
-        using var roleRequest = CreateRequest("/test/keycloak/role", token);
+        using var roleRequest = CreateRequest("/api/v1/test/keycloak/role", token);
         using var roleResponse = await client.SendAsync(roleRequest);
 
         Assert.Equal(HttpStatusCode.OK, authenticatedResponse.StatusCode);
@@ -190,7 +189,8 @@ public sealed class KeycloakHttpAuthenticationTests
 }
 
 [ApiController]
-[Route("test/keycloak")]
+[ApiVersion(1.0)]
+[Route("api/v{version:apiVersion}/test/keycloak")]
 public sealed class KeycloakHttpProbeController : ControllerBase
 {
     [HttpGet("authenticated")]
