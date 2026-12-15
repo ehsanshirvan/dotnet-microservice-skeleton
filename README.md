@@ -34,6 +34,23 @@ Console output receives all events at or above the configured minimum level. Fil
 
 Do not write passwords, access tokens, secrets, or sensitive request/response payloads to logs. Request logging records method, path, status code, and elapsed time; it does not capture request or response bodies.
 
+## Optional OpenTelemetry
+
+OpenTelemetry is disabled by default. When enabled, the API creates ASP.NET Core and outbound HttpClient activities, exports traces and metrics through OTLP/gRPC, and adds the current Activity TraceId and SpanId to Serilog events. W3C Trace Context is used for distributed propagation by the .NET activity pipeline.
+
+Configure the following values in the `OpenTelemetry` section:
+
+| Key | Purpose | Default |
+| --- | --- | --- |
+| `Enabled` | Enable tracing, metrics and OTLP export | `false` |
+| `ServiceName` | Resource service.name | `Company.Service.Api` |
+| `OtlpEndpoint` | OTLP/gRPC collector endpoint | empty |
+| `TraceSamplingRatio` | Root trace sampling ratio, from 0 to 1 | `1.0` |
+
+When enabled, `OtlpEndpoint` must be an absolute HTTP(S) URL without credentials, query, or fragment, for example `http://localhost:4317` for a local collector. Use HTTPS for non-local collectors and configure any required transport authentication at the deployment boundary. The endpoint is used for both traces and metrics. No exporter is registered and no telemetry is sent while disabled.
+
+The initial integration instruments inbound ASP.NET Core requests and outbound HttpClient calls. It does not add application-specific business spans, database instrumentation, log shipping, or a Prometheus scrape endpoint. Those remain separate follow-up work; ELK (#4) and Prometheus (#6) are not included in this change.
+
 ## Optional HashiCorp Vault configuration
 
 Vault integration is disabled by default. When enabled, the API loads one KV v2 secret during the pre-DI configuration bootstrap using the AppRole flow implemented by this integration. These are implementation choices for this optional provider, not a declaration of an organization-wide Vault authentication or secret-path standard. The loaded values become part of `IConfiguration`, so existing options binding and service registration can consume them without depending on Vault types.
