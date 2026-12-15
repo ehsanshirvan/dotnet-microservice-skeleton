@@ -47,7 +47,7 @@ Configure the following values in the `OpenTelemetry` section:
 | `OtlpEndpoint` | OTLP/gRPC collector endpoint | empty |
 | `TraceSamplingRatio` | Root trace sampling ratio, from 0 to 1 | `1.0` |
 
-When enabled, `OtlpEndpoint` must be an absolute HTTP(S) URL without credentials, query, or fragment, for example `http://localhost:4317` for a local collector. Use HTTPS for non-local collectors and configure any required transport authentication at the deployment boundary. The endpoint is used for both traces and metrics. No exporter is registered and no telemetry is sent while disabled.
+When enabled, `OtlpEndpoint` must be an absolute HTTP(S) URL without credentials, query, or fragment, for example `http://localhost:4317` for a local collector. Use HTTPS for non-local collectors and configure any required transport authentication at the deployment boundary. The endpoint is used for both traces and metrics. No exporter is registered and no telemetry is sent while disabled. The sampling ratio applies to root traces; child spans follow the parent sampling decision. Keep telemetry attributes free of credentials, tokens, and sensitive payload data.
 
 The initial integration instruments inbound ASP.NET Core requests and outbound HttpClient calls. It does not add application-specific business spans, database instrumentation, log shipping, or a Prometheus scrape endpoint. Those remain separate follow-up work; ELK (#4) and Prometheus (#6) are not included in this change.
 
