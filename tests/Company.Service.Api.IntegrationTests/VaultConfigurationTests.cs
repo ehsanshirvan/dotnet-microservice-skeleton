@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using Company.Service.Infrastructure.Secrets;
 using Microsoft.Extensions.Configuration;
@@ -95,12 +96,59 @@ public sealed class VaultConfigurationTests
     }
 
     [Fact]
-    public void BootstrapDoesNotFollowRedirects()
+    public async Task BootstrapDoesNotForwardCredentialToRedirectDestination()
     {
-        using var handler = VaultBootstrapHttpClientFactory.CreateHandler();
+        using var vaultListener = new TcpListener(IPAddress.Loopback, 0);
+        using var destinationListener = new TcpListener(IPAddress.Loopback, 0);
+        vaultListener.Start();
+        destinationListener.Start();
 
-        var httpClientHandler = Assert.IsType<HttpClientHandler>(handler);
-        Assert.False(httpClientHandler.AllowAutoRedirect);
+        var vaultPort = ((IPEndPoint)vaultListener.LocalEndpoint).Port;
+        var destinationPort = ((IPEndPoint)destinationListener.LocalEndpoint).Port;
+
+        var vaultRequest = Task.Run(async () =>
+        {
+            using var connection = await vaultListener.AcceptTcpClientAsync();
+            using var stream = connection.GetStream();
+            using var reader = new StreamReader(stream, Encoding.ASCII, leaveOpen: true);
+            while (!string.IsNullOrEmpty(await reader.ReadLineAsync())) { }
+
+            var redirect = Encoding.ASCII.GetBytes(
+                $"HTTP/1.1 302 Found\\r\\nLocation: http://127.0.0.1:{destinationPort}/redirect-target\\r\\nContent-Length: 0\\r\\nConnection: close\\r\\n\\r\\n");
+            await stream.WriteAsync(redirect);
+        });
+
+        var destinationRequest = Task.Run(async () =>
+        {
+            try
+            {
+                using var connection = await destinationListener.AcceptTcpClientAsync()
+                    .AsTask().WaitAsync(TimeSpan.FromSeconds(2));
+                using var stream = connection.GetStream();
+                using var reader = new StreamReader(stream, Encoding.ASCII, leaveOpen: true);
+                while (!string.IsNullOrEmpty(await reader.ReadLineAsync())) { }
+
+                var response = Encoding.ASCII.GetBytes(
+                    "HTTP/1.1 200 OK\\r\\nContent-Length: 0\\r\\nConnection: close\\r\\n\\r\\n");
+                await stream.WriteAsync(response);
+                return true;
+            }
+            catch (TimeoutException)
+            {
+                return false;
+            }
+        });
+
+        using var client = VaultBootstrapHttpClientFactory.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{vaultPort}/v1/auth/approle/login");
+        request.Headers.Add("X-Vault-Token", "credential-that-must-not-be-forwarded");
+
+        using var result = await client.SendAsync(request);
+        await vaultRequest;
+        var wasForwarded = await destinationRequest;
+
+        Assert.Equal(HttpStatusCode.Redirect, result.StatusCode);
+        Assert.False(wasForwarded);
     }
 
     [Fact]
