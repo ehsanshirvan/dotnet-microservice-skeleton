@@ -18,11 +18,12 @@ internal static class SerilogConfiguration
             : Path.Combine(environment.ContentRootPath, logging.Directory);
 
         const string outputTemplate =
-            "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] [{SourceContext}] {Message:lj}{NewLine}{Exception}";
+            "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] [{SourceContext}] [{TraceId}/{SpanId}] {Message:lj}{NewLine}{Exception}";
 
         return loggerConfiguration
             .MinimumLevel.Is(logging.MinimumLevel)
             .Enrich.FromLogContext()
+            .Enrich.With(new TraceContextLogEnricher())
             .Enrich.WithProperty(
                 "Application",
                 application.Name)
