@@ -25,21 +25,33 @@ public static class VaultBootstrapConfiguration
             return builder;
 
         var source = new VaultConfigurationSource(options, testHandler);
-        var overrideSourceIndex = -1;
+        var environmentSourceIndex = -1;
+        var commandLineSourceIndex = -1;
         for (var index = 0; index < builder.Sources.Count; index++)
         {
-            var sourceName = builder.Sources[index].GetType().Name;
-            if (sourceName is "EnvironmentVariablesConfigurationSource" or "CommandLineConfigurationSource")
-            {
-                overrideSourceIndex = index;
-                break;
-            }
+            var configurationSource = builder.Sources[index];
+            if (IsApplicationEnvironmentVariablesSource(configurationSource))
+                environmentSourceIndex = index;
+            else if (configurationSource.GetType().Name == "CommandLineConfigurationSource")
+                commandLineSourceIndex = index;
         }
 
-        builder.Sources.Insert(
-            overrideSourceIndex < 0 ? builder.Sources.Count : overrideSourceIndex,
-            source);
+        // Host environment sources (for example DOTNET_ and ASPNETCORE_) precede appsettings.
+        // Insert immediately before application overrides, not before those Host sources.
+        var overrideIndexes = new[] { environmentSourceIndex, commandLineSourceIndex }
+            .Where(index => index >= 0);
+        var insertIndex = overrideIndexes.DefaultIfEmpty(builder.Sources.Count).Min();
+        builder.Sources.Insert(insertIndex, source);
         return builder;
+    }
+
+    private static bool IsApplicationEnvironmentVariablesSource(IConfigurationSource source)
+    {
+        if (source.GetType().Name != "EnvironmentVariablesConfigurationSource")
+            return false;
+
+        var prefix = source.GetType().GetProperty("Prefix")?.GetValue(source) as string;
+        return string.IsNullOrEmpty(prefix);
     }
 
     private static VaultOptions ReadOptions(IConfigurationBuilder builder)
