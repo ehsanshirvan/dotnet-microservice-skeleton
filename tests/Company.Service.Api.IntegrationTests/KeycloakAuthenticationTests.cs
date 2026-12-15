@@ -5,12 +5,45 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.IdentityModel.Tokens;
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Cryptography;
 using Xunit;
 
 namespace Company.Service.Api.IntegrationTests;
 
 public sealed class KeycloakAuthenticationTests
 {
+    private static TokenValidationParameters CreateValidationParameters(SecurityKey key) => new()
+    {
+        ValidateIssuer = true,
+        ValidIssuer = "https://identity.example.com/realms/company",
+        ValidateAudience = true,
+        ValidAudience = "orders-api",
+        ValidateLifetime = true,
+        ValidateIssuerSigningKey = true,
+        IssuerSigningKey = key,
+        ClockSkew = TimeSpan.Zero
+    };
+
+    private static string CreateToken(
+        SecurityKey key,
+        string issuer = "https://identity.example.com/realms/company",
+        string audience = "orders-api",
+        DateTime? expires = null)
+    {
+        var now = DateTime.UtcNow;
+        var token = new JwtSecurityToken(
+            issuer,
+            audience,
+            [new System.Security.Claims.Claim("sub", "user-123")],
+            now.AddMinutes(-1),
+            expires ?? now.AddMinutes(5),
+            new SigningCredentials(key, SecurityAlgorithms.HmacSha256));
+
+        return new JwtSecurityTokenHandler().WriteToken(token);
+    }
+
     [Fact]
     public void JwtBearerOptionsUseTypedKeycloakSettingsAndEnableSigningKeyRefresh()
     {
@@ -33,6 +66,44 @@ public sealed class KeycloakAuthenticationTests
         Assert.Equal("orders-api", options.Audience);
         Assert.True(options.RefreshOnIssuerKeyNotFound);
         Assert.False(options.MapInboundClaims);
+    }
+
+    [Fact]
+    public void ValidJwtPassesSignatureIssuerAudienceAndLifetimeValidation()
+    {
+        var key = new SymmetricSecurityKey(RandomNumberGenerator.GetBytes(32));
+        var token = CreateToken(key);
+        var handler = new JwtSecurityTokenHandler();
+
+        var principal = handler.ValidateToken(token, CreateValidationParameters(key), out _);
+
+        Assert.Equal("user-123", principal.FindFirst("sub")?.Value);
+    }
+
+    [Theory]
+    [InlineData("https://attacker.example.com/realms/other", "orders-api", false)]
+    [InlineData("https://identity.example.com/realms/company", "other-api", false)]
+    [InlineData("https://identity.example.com/realms/company", "orders-api", true)]
+    public void JwtValidationRejectsInvalidIssuerAudienceOrExpiredTokens(string issuer, string audience, bool expired)
+    {
+        var key = new SymmetricSecurityKey(RandomNumberGenerator.GetBytes(32));
+        var token = CreateToken(key, issuer, audience,
+            expired ? DateTime.UtcNow.AddMinutes(-5) : DateTime.UtcNow.AddMinutes(5));
+        var handler = new JwtSecurityTokenHandler();
+
+        Assert.Throws<SecurityTokenException>(() =>
+            handler.ValidateToken(token, CreateValidationParameters(key), out _));
+    }
+
+    [Fact]
+    public void JwtValidationRejectsAnInvalidSigningKey()
+    {
+        var signingKey = new SymmetricSecurityKey(RandomNumberGenerator.GetBytes(32));
+        var validationKey = new SymmetricSecurityKey(RandomNumberGenerator.GetBytes(32));
+        var token = CreateToken(signingKey);
+
+        Assert.Throws<SecurityTokenException>(() =>
+            new JwtSecurityTokenHandler().ValidateToken(token, CreateValidationParameters(validationKey), out _));
     }
 
     [Fact]
