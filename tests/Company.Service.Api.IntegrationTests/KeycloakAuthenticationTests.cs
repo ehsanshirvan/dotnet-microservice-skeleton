@@ -68,7 +68,7 @@ public sealed class KeycloakAuthenticationTests
         await transformation.TransformAsync(principal);
 
         var roles = identity.FindAll("roles").Select(claim => claim.Value).ToArray();
-        Assert.Equal(["reader", "shared", "writer"], roles);
+        Assert.Equal(new[] { "reader", "shared", "writer" }, roles);
         Assert.DoesNotContain("administrator", roles);
     }
 
