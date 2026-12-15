@@ -37,7 +37,7 @@ public sealed class KeycloakAuthenticationTests
             issuer,
             audience,
             [new System.Security.Claims.Claim("sub", "user-123")],
-            now.AddMinutes(-1),
+            now.AddMinutes(-10),
             expires ?? now.AddMinutes(5),
             new SigningCredentials(key, SecurityAlgorithms.HmacSha256));
 
@@ -181,7 +181,7 @@ public sealed class KeycloakAuthenticationTests
 
         var principal = await transformation.TransformAsync(new ClaimsPrincipal(identity));
 
-        Assert.Empty(principal.Claims.Where(claim => claim.Type == "roles"));
+        Assert.DoesNotContain(principal.Claims, claim => claim.Type == "roles");
     }
 
     [Fact]
@@ -194,7 +194,7 @@ public sealed class KeycloakAuthenticationTests
 
         await transformation.TransformAsync(new ClaimsPrincipal(identity));
 
-        Assert.Empty(identity.FindAll("roles"));
+        Assert.DoesNotContain(identity.Claims, claim => claim.Type == "roles");
     }
 
     [Fact]
