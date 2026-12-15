@@ -20,7 +20,7 @@ public sealed class VaultConfigurationTests
             return Json(HttpStatusCode.OK, """{"data":{"data":{"ConnectionStrings":{"Redis":"redis.internal:6379"},"Feature":{"Enabled":true}},"metadata":{"version":4}}}""");
         });
 
-        var configuration = BuildConfiguration(handler);
+        using var configuration = BuildConfiguration(handler);
 
         Assert.Equal("redis.internal:6379", configuration["ConnectionStrings:Redis"]);
         Assert.Equal("True", configuration["Feature:Enabled"]);
@@ -82,7 +82,10 @@ public sealed class VaultConfigurationTests
         }).Build();
 
         var provider = new VaultConfigurationProvider(VaultOptions.FromConfiguration(initial), handler);
-        return new ConfigurationBuilder().Add(initial.AsEnumerable()).Add(provider).Build();
+        var builder = new ConfigurationBuilder();
+        builder.Add(initial.AsEnumerable());
+        builder.Add(new TestConfigurationSource(provider));
+        return builder.Build();
     }
 
     private static VaultOptions Options(string secretId = "secret") => new()
@@ -97,6 +100,11 @@ public sealed class VaultConfigurationTests
 
     private static HttpResponseMessage Json(HttpStatusCode status, string body) =>
         new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+
+    private sealed class TestConfigurationSource(IConfigurationProvider provider) : IConfigurationSource
+    {
+        public IConfigurationProvider Build(IConfigurationBuilder builder) => provider;
+    }
 
     private sealed class StubHandler(Func<HttpRequestMessage, CancellationToken, HttpResponseMessage> send)
         : HttpMessageHandler

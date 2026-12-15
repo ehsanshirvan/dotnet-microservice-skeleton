@@ -13,8 +13,7 @@ public static class VaultConfigurationExtensions
     public static IConfigurationBuilder AddHashiCorpVault(this IConfigurationBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        using var configuration = builder.Build();
-        var options = VaultOptions.FromConfiguration(configuration);
+        var options = VaultOptions.FromConfiguration(builder.Build());
         if (!options.Enabled)
             return builder;
 
