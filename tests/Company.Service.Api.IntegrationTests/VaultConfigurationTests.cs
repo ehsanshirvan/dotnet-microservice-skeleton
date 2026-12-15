@@ -122,8 +122,8 @@ public sealed class VaultConfigurationTests
         {
             try
             {
-                using var connection = await destinationListener.AcceptTcpClientAsync()
-                    .AsTask().WaitAsync(TimeSpan.FromSeconds(2));
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                using var connection = await destinationListener.AcceptTcpClientAsync(timeout.Token);
                 using var stream = connection.GetStream();
                 using var reader = new StreamReader(stream, Encoding.ASCII, leaveOpen: true);
                 while (!string.IsNullOrEmpty(await reader.ReadLineAsync())) { }
@@ -133,7 +133,7 @@ public sealed class VaultConfigurationTests
                 await stream.WriteAsync(response);
                 return true;
             }
-            catch (TimeoutException)
+            catch (OperationCanceledException)
             {
                 return false;
             }
