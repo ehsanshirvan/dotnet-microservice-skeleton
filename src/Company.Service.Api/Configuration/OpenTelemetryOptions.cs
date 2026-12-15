@@ -23,6 +23,9 @@ internal sealed class OpenTelemetryOptions
     public bool Enabled { get; set; }
 
     [Required]
+    public string ServiceName { get; set; } = "Company.Service.Api";
+
+    [Required]
     public string ServiceVersion { get; set; } = "1.0.0";
 
     public string? Environment { get; set; }
@@ -57,22 +60,40 @@ internal static class OpenTelemetryOptionsRegistration
 {
     internal static OpenTelemetryOptions AddOpenTelemetryOptions(
         this IServiceCollection services,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        string environmentName = "Production")
     {
-        var snapshot = new OpenTelemetryOptions();
+        var section = configuration.GetSection(OpenTelemetryOptions.SectionName);
+        var activitySourcesSection = section.GetSection(nameof(OpenTelemetryOptions.ActivitySourceNames));
+        var hasConfiguredActivitySources = activitySourcesSection.GetChildren().Any();
+
+        var snapshot = new OpenTelemetryOptions
+        {
+            ActivitySourceNames = []
+        };
+
         try
         {
-            configuration.GetSection(OpenTelemetryOptions.SectionName).Bind(snapshot);
+            section.Bind(snapshot);
         }
         catch (InvalidOperationException)
         {
             throw new InvalidOperationException("Configuration 'OpenTelemetry' contains an invalid key or value.");
         }
 
+        if (!hasConfiguredActivitySources)
+            snapshot.ActivitySourceNames = [ServiceActivitySources.Default];
+
+        snapshot.ServiceName = configuration["Application:Name"] ?? "Company.Service.Api";
+        snapshot.Environment = string.IsNullOrWhiteSpace(snapshot.Environment)
+            ? environmentName
+            : snapshot.Environment;
+
         services.AddOptions<OpenTelemetryOptions>()
             .Configure(options =>
             {
                 options.Enabled = snapshot.Enabled;
+                options.ServiceName = snapshot.ServiceName;
                 options.ServiceVersion = snapshot.ServiceVersion;
                 options.Environment = snapshot.Environment;
                 options.OtlpEndpoint = snapshot.OtlpEndpoint;
