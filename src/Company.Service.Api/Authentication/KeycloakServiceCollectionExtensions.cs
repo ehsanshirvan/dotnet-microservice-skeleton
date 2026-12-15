@@ -20,9 +20,12 @@ public static class KeycloakServiceCollectionExtensions
     }
 }
 
-internal sealed class KeycloakJwtBearerOptionsSetup(IOptions<KeycloakOptions> keycloakOptions)
-    : IConfigureNamedOptions<JwtBearerOptions>
+public sealed class KeycloakJwtBearerOptionsSetup : IConfigureNamedOptions<JwtBearerOptions>
 {
+    private readonly IOptions<KeycloakOptions> _keycloakOptions;
+
+    public KeycloakJwtBearerOptionsSetup(IOptions<KeycloakOptions> keycloakOptions) =>
+        _keycloakOptions = keycloakOptions;
     public void Configure(JwtBearerOptions options) => Configure(JwtBearerDefaults.AuthenticationScheme, options);
 
     public void Configure(string? name, JwtBearerOptions options)
@@ -30,7 +33,7 @@ internal sealed class KeycloakJwtBearerOptionsSetup(IOptions<KeycloakOptions> ke
         if (name != JwtBearerDefaults.AuthenticationScheme)
             return;
 
-        var settings = keycloakOptions.Value;
+        var settings = _keycloakOptions.Value;
         if (!settings.Enabled)
             return;
 
