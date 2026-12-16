@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using Autofac.Extensions.DependencyInjection;
@@ -61,6 +62,18 @@ public sealed class OpenTelemetryTracingTests
         Assert.True(builder.Services.AddOpenTelemetryOptions(builder.Configuration));
 
         var processor = new InMemoryActivityProcessor();
+        var observedServerActivities = new ConcurrentQueue<string>();
+        using var activityListener = new ActivityListener
+        {
+            ShouldListenTo = _ => true,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.PropagationData,
+            ActivityStopped = activity =>
+            {
+                if (activity.Kind == ActivityKind.Server)
+                    observedServerActivities.Enqueue($"{activity.Source.Name}:{activity.DisplayName}");
+            }
+        };
+        ActivitySource.AddActivityListener(activityListener);
         builder.Services.AddSingleton<BaseProcessor<Activity>>(processor);
         builder.Services.AddServiceOpenTelemetry();
 
@@ -90,7 +103,7 @@ public sealed class OpenTelemetryTracingTests
 
         var serverSpans = processor.Spans.Where(span => span.Kind == ActivityKind.Server).ToArray();
         Assert.Contains(processor.Spans, span => span.DisplayName == "test.custom");
-        Assert.NotEmpty(serverSpans);
+        Assert.True(serverSpans.Length > 0, $"No server spans. Observed: {string.Join(", ", observedServerActivities)}");
         Assert.Contains(
             serverSpans,
             span => span.TraceId == parent.TraceId && span.ParentSpanId == parent.SpanId);
