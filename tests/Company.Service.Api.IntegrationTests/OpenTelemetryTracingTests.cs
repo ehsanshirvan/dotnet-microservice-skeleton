@@ -29,8 +29,9 @@ public sealed class OpenTelemetryTracingTests
     [Fact]
     public async Task DisabledTracingStartsTheRealAutofacHostWithoutRegisteringATracerProvider()
     {
-        using var factory = new TracingApplicationFactory(
+        using var settings = new EnvironmentVariableScope(
             new Dictionary<string, string?> { ["OpenTelemetry:Enabled"] = "false" });
+        using var factory = new TracingApplicationFactory();
 
         using var client = factory.CreateClient();
         using var response = await client.GetAsync("/health/live");
@@ -43,25 +44,24 @@ public sealed class OpenTelemetryTracingTests
     public async Task RealAutofacHostRecordsCompletedServerSpanWithW3CParent()
     {
         var processor = new InMemoryActivityProcessor();
-        using var factory = new TracingApplicationFactory(
-            new Dictionary<string, string?>
-            {
-                ["Application:Name"] = "Test.Service",
-                ["OpenTelemetry:Enabled"] = "true",
-                ["OpenTelemetry:ServiceVersion"] = "3.2.1",
-                ["OpenTelemetry:Environment"] = "Testing"
-            },
-            processor);
-
-        Assert.True(factory.Services.GetRequiredService<IOptions<OpenTelemetryOptions>>().Value.Enabled);
-        Assert.NotNull(factory.Services.GetRequiredService<TracerProvider>());
-        Assert.Contains(processor, factory.Services.GetServices<BaseProcessor<Activity>>());
+        using var settings = new EnvironmentVariableScope(new Dictionary<string, string?>
+        {
+            ["Application:Name"] = "Test.Service",
+            ["OpenTelemetry:Enabled"] = "true",
+            ["OpenTelemetry:ServiceVersion"] = "3.2.1",
+            ["OpenTelemetry:Environment"] = "Testing"
+        });
+        using var factory = new TracingApplicationFactory();
 
         using var parent = new Activity("external-parent")
             .SetIdFormat(ActivityIdFormat.W3C)
             .SetParentId(ActivityTraceId.CreateRandom(), ActivitySpanId.CreateRandom(), ActivityTraceFlags.Recorded)
             .Start();
         using var client = factory.CreateClient();
+
+        Assert.True(factory.Services.GetRequiredService<IOptions<OpenTelemetryOptions>>().Value.Enabled);
+        Assert.NotNull(factory.Services.GetRequiredService<TracerProvider>());
+        Assert.Contains(processor, factory.Services.GetServices<BaseProcessor<Activity>>());
         using var response = await client.GetAsync("/health/live");
         response.EnsureSuccessStatusCode();
 
@@ -110,22 +110,19 @@ public sealed class OpenTelemetryTracingTests
         fixtureClient.BaseAddress = new Uri("http://otel-fixture/");
 
         var processor = new InMemoryActivityProcessor();
-        using var factory = new TracingApplicationFactory(
-            new Dictionary<string, string?>
-            {
-                ["OpenTelemetry:Enabled"] = "true",
-                ["OpenTelemetry:AspNetCoreEnabled"] = "false",
-                ["OpenTelemetry:HttpClientEnabled"] = instrumentationEnabled.ToString()
-            },
-            processor,
-            fixtureClient);
+        using var settings = new EnvironmentVariableScope(new Dictionary<string, string?>
+        {
+            ["OpenTelemetry:Enabled"] = "true",
+            ["OpenTelemetry:AspNetCoreEnabled"] = "false",
+            ["OpenTelemetry:HttpClientEnabled"] = instrumentationEnabled.ToString()
+        });
+        using var factory = new TracingApplicationFactory(processor, fixtureClient);
+        using var client = factory.CreateClient();
 
         Assert.True(factory.Services.GetRequiredService<IOptions<OpenTelemetryOptions>>().Value.Enabled);
         Assert.Equal(instrumentationEnabled, factory.Services.GetRequiredService<IOptions<OpenTelemetryOptions>>().Value.HttpClientEnabled);
         Assert.NotNull(factory.Services.GetRequiredService<TracerProvider>());
         Assert.Contains(processor, factory.Services.GetServices<BaseProcessor<Activity>>());
-
-        using var client = factory.CreateClient();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var response = await client.GetAsync("/__otel/client", timeout.Token);
         response.EnsureSuccessStatusCode();
@@ -250,16 +247,13 @@ public sealed class OpenTelemetryTracingTests
 
     private sealed class TracingApplicationFactory : WebApplicationFactory<Program>
     {
-        private readonly IDictionary<string, string?> _settings;
         private readonly InMemoryActivityProcessor? _processor;
         private readonly HttpClient? _outboundClient;
 
         public TracingApplicationFactory(
-            IDictionary<string, string?> settings,
             InMemoryActivityProcessor? processor = null,
             HttpClient? outboundClient = null)
         {
-            _settings = settings;
             _processor = processor;
             _outboundClient = outboundClient;
         }
@@ -267,8 +261,6 @@ public sealed class OpenTelemetryTracingTests
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment("Testing");
-            builder.ConfigureAppConfiguration((_, configuration) =>
-                configuration.AddInMemoryCollection(_settings));
             builder.ConfigureTestServices(services =>
             {
                 if (_processor is not null)
@@ -280,6 +272,27 @@ public sealed class OpenTelemetryTracingTests
                     services.AddSingleton<IStartupFilter, OutboundCallStartupFilter>();
                 }
             });
+        }
+    }
+
+    private sealed class EnvironmentVariableScope : IDisposable
+    {
+        private readonly Dictionary<string, string?> _previousValues = new(StringComparer.Ordinal);
+
+        public EnvironmentVariableScope(IDictionary<string, string?> settings)
+        {
+            foreach (var (key, value) in settings)
+            {
+                var environmentKey = key.Replace(":", "__", StringComparison.Ordinal);
+                _previousValues[environmentKey] = Environment.GetEnvironmentVariable(environmentKey);
+                Environment.SetEnvironmentVariable(environmentKey, value);
+            }
+        }
+
+        public void Dispose()
+        {
+            foreach (var (key, value) in _previousValues)
+                Environment.SetEnvironmentVariable(key, value);
         }
     }
 
