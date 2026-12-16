@@ -54,7 +54,7 @@ public sealed class IdempotencyKeyScopeMiddlewareTests
         var context = new DefaultHttpContext();
         context.Request.Method = HttpMethods.Post;
         context.Request.Path = "/api/v1/orders";
-        context.Headers["Idempotency-Key"] = "client-key";
+        context.Request.Headers["Idempotency-Key"] = "client-key";
         context.SetEndpoint(CreateIdempotentEndpoint());
         return context;
     }
