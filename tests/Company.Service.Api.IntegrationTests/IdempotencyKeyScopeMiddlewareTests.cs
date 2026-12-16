@@ -61,5 +61,4 @@ public sealed class IdempotencyKeyScopeMiddlewareTests
 
     private static Endpoint CreateIdempotentEndpoint() =>
         new(_ => Task.CompletedTask, new EndpointMetadataCollection(new IdempotentAttribute { Enabled = true }), "idempotent-test");
-    }
 }
