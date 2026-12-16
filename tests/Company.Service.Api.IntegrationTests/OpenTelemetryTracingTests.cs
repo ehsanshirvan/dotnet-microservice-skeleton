@@ -64,7 +64,6 @@ public sealed class OpenTelemetryTracingTests
         builder.Services.AddSingleton<BaseProcessor<Activity>>(processor);
         builder.Services.AddServiceOpenTelemetry();
 
-
         await using var application = builder.Build();
         application.MapGet("/health/live", () => Results.Ok("live"));
         await application.StartAsync();
