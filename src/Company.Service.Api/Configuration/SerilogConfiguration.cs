@@ -18,9 +18,7 @@ internal static class SerilogConfiguration
             ? logging.Directory
             : Path.Combine(environment.ContentRootPath, logging.Directory);
 
-        var outputTemplate = tracingEnabled
-            ? "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] [{SourceContext}] [{TraceId}/{SpanId}] {Message:lj}{NewLine}{Exception}"
-            : "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] [{SourceContext}] {Message:lj}{NewLine}{Exception}";
+        var outputTemplate = GetOutputTemplate(tracingEnabled);
 
         return loggerConfiguration
             .MinimumLevel.Is(logging.MinimumLevel)
@@ -55,6 +53,10 @@ internal static class SerilogConfiguration
                     shared: true,
                     outputTemplate: outputTemplate));
     }
+
+    internal static string GetOutputTemplate(bool tracingEnabled) => tracingEnabled
+        ? "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] [{SourceContext}] [{TraceId}/{SpanId}] {Message:lj}{NewLine}{Exception}"
+        : "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] [{SourceContext}] {Message:lj}{NewLine}{Exception}";
 
     private static bool IsRequestLog(LogEvent logEvent) =>
         logEvent.Properties.TryGetValue("SourceContext", out var sourceContext)
