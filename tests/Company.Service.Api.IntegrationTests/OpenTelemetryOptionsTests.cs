@@ -22,6 +22,19 @@ public sealed class OpenTelemetryOptionsTests
     }
 
     [Fact]
+    public void DoesNotDuplicateTheConfiguredDefaultActivitySource()
+    {
+        using var provider = CreateProvider(new Dictionary<string, string?>
+        {
+            ["OpenTelemetry:ActivitySourceNames:0"] = ServiceActivitySources.Default
+        });
+
+        var options = provider.GetRequiredService<IOptions<OpenTelemetryOptions>>().Value;
+
+        Assert.Equal(new[] { ServiceActivitySources.Default }, options.ActivitySourceNames);
+    }
+
+    [Fact]
     public void EnabledTracingDoesNotRequireAnExporterEndpoint()
     {
         using var provider = CreateProvider(new Dictionary<string, string?>
