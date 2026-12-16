@@ -50,7 +50,10 @@ public sealed class OpenTelemetryTracingTests
             },
             processor);
 
-        using var parent = new Activity("external-parent").SetIdFormat(ActivityIdFormat.W3C).Start();
+        using var parent = new Activity("external-parent")
+            .SetIdFormat(ActivityIdFormat.W3C)
+            .SetParentId(ActivityTraceId.CreateRandom(), ActivitySpanId.CreateRandom(), ActivityTraceFlags.Recorded)
+            .Start();
         using var client = factory.CreateClient();
         using var response = await client.GetAsync("/health/live");
         response.EnsureSuccessStatusCode();
@@ -89,7 +92,7 @@ public sealed class OpenTelemetryTracingTests
     {
         using var fixture = new TestServer(new WebHostBuilder()
             .Configure(application => application.Run(context => context.Response.WriteAsync("fixture"))));
-        var fixtureClient = fixture.CreateClient();
+        using var fixtureClient = fixture.CreateClient();
         fixtureClient.BaseAddress = new Uri("http://otel-fixture/");
 
         var processor = new InMemoryActivityProcessor();
