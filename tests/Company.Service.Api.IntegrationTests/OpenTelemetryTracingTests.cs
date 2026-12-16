@@ -7,7 +7,8 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -104,10 +105,16 @@ public sealed class OpenTelemetryTracingTests
     [InlineData(false)]
     public async Task HttpClientInstrumentationControlsRecordedClientSpans(bool instrumentationEnabled)
     {
-        using var fixture = new TestServer(new WebHostBuilder()
-            .Configure(application => application.Run(context => context.Response.WriteAsync("fixture"))));
-        using var fixtureClient = fixture.CreateClient();
-        fixtureClient.BaseAddress = new Uri("http://otel-fixture/");
+        var outboundBuilder = WebApplication.CreateBuilder();
+        outboundBuilder.WebHost.UseUrls("http://127.0.0.1:0");
+        await using var outboundApplication = outboundBuilder.Build();
+        outboundApplication.MapGet("/", () => Results.Ok("fixture"));
+        await outboundApplication.StartAsync();
+
+        var server = outboundApplication.Services.GetRequiredService<IServer>();
+        var outboundAddress = new Uri(
+            server.Features.Get<IServerAddressesFeature>()!.Addresses.Single());
+        using var fixtureClient = new HttpClient { BaseAddress = outboundAddress };
 
         var processor = new InMemoryActivityProcessor();
         using var settings = new EnvironmentVariableScope(new Dictionary<string, string?>
@@ -130,9 +137,15 @@ public sealed class OpenTelemetryTracingTests
         var clientSpans = processor.Spans.Where(span => span.Kind == ActivityKind.Client).ToArray();
 
         if (instrumentationEnabled)
-            Assert.Single(clientSpans, span => span.Tags.Any(tag => tag.Contains("otel-fixture", StringComparison.OrdinalIgnoreCase)));
+        {
+            Assert.Single(clientSpans, span =>
+                span.Tags.Any(tag => tag.Contains(outboundAddress.Host, StringComparison.OrdinalIgnoreCase))
+                && span.Tags.Any(tag => tag.Contains(outboundAddress.Port.ToString(CultureInfo.InvariantCulture))));
+        }
         else
+        {
             Assert.Empty(clientSpans);
+        }
     }
 
     [Theory]
