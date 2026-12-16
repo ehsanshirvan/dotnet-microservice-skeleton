@@ -91,7 +91,7 @@ public sealed class OpenTelemetryTracingTests
         await tcpClient.ConnectAsync(address.Host, address.Port);
         await using var stream = tcpClient.GetStream();
         var request = Encoding.ASCII.GetBytes(
-            $"GET /health/live HTTP/1.1\\r\\nHost: {address.Host}:{address.Port}\\r\\ntraceparent: {traceParent}\\r\\nConnection: close\\r\\n\\r\\n");
+            $"GET /health/live HTTP/1.1\r\nHost: {address.Host}:{address.Port}\r\ntraceparent: {traceParent}\r\nConnection: close\r\n\r\n");
         await stream.WriteAsync(request);
         using var reader = new StreamReader(stream);
         var responseText = await reader.ReadToEndAsync();
