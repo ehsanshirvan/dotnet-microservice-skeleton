@@ -66,11 +66,11 @@ internal static class OpenTelemetryRegistration
         };
 }
 
-internal sealed class OpenTelemetryStartupService(TracerProvider tracerProvider) : IHostedService
+internal sealed class OpenTelemetryStartupService(IServiceProvider serviceProvider) : IHostedService
 {
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        _ = tracerProvider;
+        _ = serviceProvider.GetRequiredService<TracerProvider>();
         return Task.CompletedTask;
     }
 
