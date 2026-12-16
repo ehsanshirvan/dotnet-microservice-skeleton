@@ -19,11 +19,13 @@ public static class IdempotencyRegistration
 {
     public static IServiceCollection AddServiceIdempotency(this IServiceCollection services, IConfiguration configuration)
     {
-        var section = configuration.GetSection(ServiceIdempotencyOptions.SectionName);
         services.AddSingleton<IValidateOptions<ServiceIdempotencyOptions>, ServiceIdempotencyOptionsValidator>();
-        services.AddOptions<ServiceIdempotencyOptions>().Bind(section).ValidateOnStart();
+        services.AddOptions<ServiceIdempotencyOptions>()
+            .BindConfiguration(ServiceIdempotencyOptions.SectionName)
+            .ValidateOnStart();
 
-        if (!section.GetValue<bool>(nameof(ServiceIdempotencyOptions.Enabled))) return services;
+        if (!configuration.GetValue<bool>($"{ServiceIdempotencyOptions.SectionName}:{nameof(ServiceIdempotencyOptions.Enabled)}"))
+            return services;
 
         if (!services.Any(descriptor => descriptor.ServiceType == typeof(IDistributedCache)))
             throw new InvalidOperationException("Idempotency is enabled but no IDistributedCache is registered. Configure Redis before enabling Idempotency.");
