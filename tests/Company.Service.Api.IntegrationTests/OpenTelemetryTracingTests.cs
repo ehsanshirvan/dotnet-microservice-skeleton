@@ -54,7 +54,8 @@ public sealed class OpenTelemetryTracingTests
             ["OpenTelemetry:Enabled"] = "true",
             ["OpenTelemetry:ServiceVersion"] = "3.2.1",
             ["OpenTelemetry:Environment"] = "Testing",
-            ["OpenTelemetry:HttpClientEnabled"] = "false"
+            ["OpenTelemetry:HttpClientEnabled"] = "false",
+            ["OpenTelemetry:AspNetCoreEnabled"] = "true"
         });
 
         builder.Services.AddServiceLoggingOptions(builder.Configuration, builder.Environment);
@@ -65,7 +66,8 @@ public sealed class OpenTelemetryTracingTests
         builder.Services.AddServiceOpenTelemetry();
 
         await using var application = builder.Build();
-        application.MapGet("/health/live", () => Results.Ok("live"));
+        application.MapGet("/health/live", (HttpContext context) =>
+            Results.Ok(context.Request.Headers["traceparent"].ToString()));
         await application.StartAsync();
 
         var server = application.Services.GetRequiredService<IServer>();
@@ -90,6 +92,8 @@ public sealed class OpenTelemetryTracingTests
         client.DefaultRequestHeaders.TryAddWithoutValidation("traceparent", traceParent);
         using var response = await client.GetAsync("/health/live");
         response.EnsureSuccessStatusCode();
+        Assert.Equal(traceParent, await response.Content.ReadAsStringAsync());
+        Assert.True(application.Services.GetRequiredService<IOptions<OpenTelemetryOptions>>().Value.AspNetCoreEnabled);
 
         var serverSpans = processor.Spans.Where(span => span.Kind == ActivityKind.Server).ToArray();
         Assert.Contains(processor.Spans, span => span.DisplayName == "test.custom");
