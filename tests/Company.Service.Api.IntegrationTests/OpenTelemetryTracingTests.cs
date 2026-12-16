@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
+using Autofac.Extensions.DependencyInjection;
 using Company.Service.Api.Configuration;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -22,6 +23,7 @@ using Xunit;
 
 namespace Company.Service.Api.IntegrationTests;
 
+[Collection("API host")]
 public sealed class OpenTelemetryTracingTests
 {
     [Fact]
@@ -51,6 +53,10 @@ public sealed class OpenTelemetryTracingTests
             },
             processor);
 
+        Assert.True(factory.Services.GetRequiredService<IOptions<OpenTelemetryOptions>>().Value.Enabled);
+        Assert.NotNull(factory.Services.GetRequiredService<TracerProvider>());
+        Assert.Contains(processor, factory.Services.GetServices<BaseProcessor<Activity>>());
+
         using var parent = new Activity("external-parent")
             .SetIdFormat(ActivityIdFormat.W3C)
             .SetParentId(ActivityTraceId.CreateRandom(), ActivitySpanId.CreateRandom(), ActivityTraceFlags.Recorded)
@@ -59,11 +65,12 @@ public sealed class OpenTelemetryTracingTests
         using var response = await client.GetAsync("/health/live");
         response.EnsureSuccessStatusCode();
 
-        var serverSpan = Assert.Single(processor.Spans.Where(span => span.Kind == ActivityKind.Server));
+        var serverSpan = Assert.Single(processor.Spans, span => span.Kind == ActivityKind.Server);
         Assert.Equal(parent.TraceId, serverSpan.TraceId);
 
-        var parentClientSpan = Assert.Single(processor.Spans.Where(
-            span => span.Kind == ActivityKind.Client && span.SpanId == serverSpan.ParentSpanId));
+        var parentClientSpan = Assert.Single(
+            processor.Spans,
+            span => span.Kind == ActivityKind.Client && span.SpanId == serverSpan.ParentSpanId);
         Assert.Equal(parent.TraceId, parentClientSpan.TraceId);
         Assert.Equal(parent.SpanId, parentClientSpan.ParentSpanId);
 
@@ -72,18 +79,24 @@ public sealed class OpenTelemetryTracingTests
     }
 
     [Fact]
-    public void InvalidEnabledConfigurationRejectsRealHostStartupWithSanitizedKey()
+    public async Task InvalidEnabledConfigurationRejectsHostStartupWithSanitizedKey()
     {
-        using var factory = new TracingApplicationFactory(new Dictionary<string, string?>
-        {
-            ["OpenTelemetry:Enabled"] = "true",
-            ["OpenTelemetry:SamplingRatio"] = "1.5"
-        });
+        using var host = new HostBuilder()
+            .UseServiceProviderFactory(new AutofacServiceProviderFactory())
+            .ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["OpenTelemetry:Enabled"] = "true",
+                    ["OpenTelemetry:SamplingRatio"] = "1.5"
+                }))
+            .ConfigureServices((context, services) =>
+                services.AddOpenTelemetryOptions(context.Configuration))
+            .Build();
 
-        var exception = Assert.ThrowsAny<Exception>(() => factory.CreateClient());
+        var exception = await Assert.ThrowsAsync<OptionsValidationException>(() => host.StartAsync());
 
-        Assert.Contains("OpenTelemetry:SamplingRatio", exception.ToString());
-        Assert.DoesNotContain("1.5", exception.ToString());
+        Assert.Contains("OpenTelemetry:SamplingRatio", exception.Message);
+        Assert.DoesNotContain("1.5", exception.Message);
     }
 
     [Theory]
@@ -107,20 +120,22 @@ public sealed class OpenTelemetryTracingTests
             processor,
             fixtureClient);
 
+        Assert.True(factory.Services.GetRequiredService<IOptions<OpenTelemetryOptions>>().Value.Enabled);
+        Assert.Equal(instrumentationEnabled, factory.Services.GetRequiredService<IOptions<OpenTelemetryOptions>>().Value.HttpClientEnabled);
+        Assert.NotNull(factory.Services.GetRequiredService<TracerProvider>());
+        Assert.Contains(processor, factory.Services.GetServices<BaseProcessor<Activity>>());
+
         using var client = factory.CreateClient();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var response = await client.GetAsync("/__otel/client", timeout.Token);
         response.EnsureSuccessStatusCode();
 
-        var fixtureClientSpans = processor.Spans
-            .Where(span => span.Kind == ActivityKind.Client)
-            .Where(span => span.Tags.Any(tag => tag.Contains("otel-fixture", StringComparison.OrdinalIgnoreCase)))
-            .ToArray();
+        var clientSpans = processor.Spans.Where(span => span.Kind == ActivityKind.Client).ToArray();
 
         if (instrumentationEnabled)
-            Assert.Single(fixtureClientSpans);
+            Assert.Single(clientSpans, span => span.Tags.Any(tag => tag.Contains("otel-fixture", StringComparison.OrdinalIgnoreCase)));
         else
-            Assert.Empty(fixtureClientSpans);
+            Assert.Empty(clientSpans);
     }
 
     [Theory]
