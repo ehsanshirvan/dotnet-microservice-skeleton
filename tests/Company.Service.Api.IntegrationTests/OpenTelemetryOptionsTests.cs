@@ -9,47 +9,43 @@ namespace Company.Service.Api.IntegrationTests;
 public sealed class OpenTelemetryOptionsTests
 {
     [Fact]
-    public void DisabledByDefaultDoesNotRequireAnExporterEndpoint()
+    public void DisabledByDefaultDoesNotRequireAnExporterOrDestination()
     {
         using var provider = CreateProvider(new Dictionary<string, string?>());
         var options = provider.GetRequiredService<IOptions<OpenTelemetryOptions>>().Value;
 
         Assert.False(options.Enabled);
         Assert.Equal("1.0.0", options.ServiceVersion);
-        Assert.Equal(OtlpProtocol.Grpc, options.Protocol);
         Assert.Equal(TraceSamplingStrategy.ParentBased, options.SamplingStrategy);
+        Assert.Equal(1d, options.SamplingRatio);
         Assert.Equal(new[] { ServiceActivitySources.Default }, options.ActivitySourceNames);
     }
 
-    [Theory]
-    [InlineData("ftp://collector:4317")]
-    [InlineData("http://user:password@collector:4317")]
-    [InlineData("http://collector:4317?token=secret")]
-    [InlineData("not-a-uri")]
-    public void EnabledRejectsInvalidExporterEndpoints(string endpoint)
+    [Fact]
+    public void EnabledTracingDoesNotRequireAnExporterEndpoint()
     {
         using var provider = CreateProvider(new Dictionary<string, string?>
         {
-            ["OpenTelemetry:Enabled"] = "true",
-            ["OpenTelemetry:OtlpEndpoint"] = endpoint
+            ["OpenTelemetry:Enabled"] = "true"
         });
 
-        Assert.Throws<OptionsValidationException>(() =>
-            provider.GetRequiredService<IOptions<OpenTelemetryOptions>>().Value);
+        var options = provider.GetRequiredService<IOptions<OpenTelemetryOptions>>().Value;
+
+        Assert.True(options.Enabled);
+        Assert.Equal("1.0.0", options.ServiceVersion);
     }
 
     [Fact]
-    public void EnabledAcceptsHttpProtobufAndConfigurableSampling()
+    public void BindsSamplingAndInstrumentationSettingsAtStartup()
     {
         using var provider = CreateProvider(new Dictionary<string, string?>
         {
             ["OpenTelemetry:Enabled"] = "true",
-            ["OpenTelemetry:OtlpEndpoint"] = "https://collector.example.invalid:4318",
-            ["OpenTelemetry:Protocol"] = "HttpProtobuf",
             ["OpenTelemetry:SamplingStrategy"] = "TraceIdRatioBased",
             ["OpenTelemetry:SamplingRatio"] = "0.25",
             ["OpenTelemetry:ServiceVersion"] = "2.3.4",
             ["OpenTelemetry:Environment"] = "Staging",
+            ["OpenTelemetry:HttpClientEnabled"] = "false",
             ["OpenTelemetry:ActivitySourceNames:0"] = "Company.Service.Api",
             ["OpenTelemetry:ActivitySourceNames:1"] = "Company.Service.Custom"
         });
@@ -57,38 +53,44 @@ public sealed class OpenTelemetryOptionsTests
         var options = provider.GetRequiredService<IOptions<OpenTelemetryOptions>>().Value;
 
         Assert.True(options.Enabled);
-        Assert.Equal(OtlpProtocol.HttpProtobuf, options.Protocol);
         Assert.Equal(TraceSamplingStrategy.TraceIdRatioBased, options.SamplingStrategy);
         Assert.Equal(0.25, options.SamplingRatio);
         Assert.Equal("2.3.4", options.ServiceVersion);
         Assert.Equal("Staging", options.Environment);
+        Assert.False(options.HttpClientEnabled);
         Assert.Equal(new[] { "Company.Service.Api", "Company.Service.Custom" }, options.ActivitySourceNames);
     }
 
     [Theory]
     [InlineData("-0.1")]
     [InlineData("1.1")]
-    public void RejectsSamplingRatiosOutsideZeroAndOne(string ratio)
+    [InlineData("NaN")]
+    [InlineData("Infinity")]
+    public void RejectsInvalidSamplingRatiosWithConfigurationKey(string ratio)
     {
         using var provider = CreateProvider(new Dictionary<string, string?>
         {
             ["OpenTelemetry:SamplingRatio"] = ratio
         });
 
-        Assert.Throws<OptionsValidationException>(() =>
+        var exception = Assert.Throws<OptionsValidationException>(() =>
             provider.GetRequiredService<IOptions<OpenTelemetryOptions>>().Value);
+
+        Assert.Contains("OpenTelemetry:SamplingRatio", exception.Message);
     }
 
     [Fact]
-    public void RejectsEmptyActivitySourceNames()
+    public void RejectsEmptyActivitySourceNamesWithConfigurationKey()
     {
         using var provider = CreateProvider(new Dictionary<string, string?>
         {
             ["OpenTelemetry:ActivitySourceNames:0"] = ""
         });
 
-        Assert.Throws<OptionsValidationException>(() =>
+        var exception = Assert.Throws<OptionsValidationException>(() =>
             provider.GetRequiredService<IOptions<OpenTelemetryOptions>>().Value);
+
+        Assert.Contains("OpenTelemetry:ActivitySourceNames", exception.Message);
     }
 
     private static ServiceProvider CreateProvider(IDictionary<string, string?> values)
