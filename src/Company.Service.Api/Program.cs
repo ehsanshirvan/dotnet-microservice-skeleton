@@ -59,6 +59,7 @@ try
     app.UseSerilogRequestLogging();
     app.UseRouting();
     app.UseAuthentication();
+    app.UseMiddleware<IdempotencyKeyScopeMiddleware>();
     app.UseRateLimiter();
     app.UseAuthorization();
     app.MapServiceHealthChecks();
