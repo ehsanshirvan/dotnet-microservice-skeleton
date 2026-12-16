@@ -39,7 +39,7 @@ internal static class OpenTelemetryRegistration
         return services;
     }
 
-    internal static Resource CreateResource(
+    internal static ResourceBuilder CreateResource(
         OpenTelemetryOptions options,
         ServiceIdentityOptions identity,
         IHostEnvironment environment) =>
@@ -52,8 +52,7 @@ internal static class OpenTelemetryRegistration
                     string.IsNullOrWhiteSpace(options.Environment)
                         ? environment.EnvironmentName
                         : options.Environment)
-            ])
-            .Build();
+            ]);
 
     internal static Sampler CreateSampler(OpenTelemetryOptions options) =>
         options.SamplingStrategy switch
