@@ -75,16 +75,15 @@ public sealed class OpenTelemetryTracingTests
         Assert.NotNull(application.Services.GetRequiredService<TracerProvider>());
         Assert.Contains(processor, application.Services.GetServices<BaseProcessor<Activity>>());
 
-        using var parent = new Activity("external-parent")
-            .SetIdFormat(ActivityIdFormat.W3C)
-            .SetParentId(ActivityTraceId.CreateRandom(), ActivitySpanId.CreateRandom(), ActivityTraceFlags.Recorded)
-            .Start();
+        var parentTraceId = ActivityTraceId.CreateRandom();
+        var parentSpanId = ActivitySpanId.CreateRandom();
+        var traceParent = $"00-{parentTraceId.ToHexString()}-{parentSpanId.ToHexString()}-01";
 
         using (var source = new ActivitySource(ServiceActivitySources.Default))
         using (var customActivity = source.StartActivity("test.custom"))
             Assert.NotNull(customActivity);
 
-        client.DefaultRequestHeaders.TryAddWithoutValidation("traceparent", parent.Id);
+        client.DefaultRequestHeaders.TryAddWithoutValidation("traceparent", traceParent);
         using var response = await client.GetAsync("/health/live");
         response.EnsureSuccessStatusCode();
 
@@ -93,7 +92,7 @@ public sealed class OpenTelemetryTracingTests
         Assert.NotEmpty(serverSpans);
         Assert.Contains(
             serverSpans,
-            span => span.TraceId == parent.TraceId && span.ParentSpanId == parent.SpanId);
+            span => span.TraceId == parentTraceId && span.ParentSpanId == parentSpanId);
 
         AssertResourceIdentity(application.Services);
     }
