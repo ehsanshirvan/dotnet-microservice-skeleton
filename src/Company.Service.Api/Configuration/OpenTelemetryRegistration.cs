@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using Microsoft.Extensions.Options;
 using OpenTelemetry;
+using OpenTelemetry.Instrumentation.AspNetCore;
+using OpenTelemetry.Instrumentation.Http;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 
@@ -10,6 +12,24 @@ internal static class OpenTelemetryRegistration
 {
     internal static IServiceCollection AddServiceOpenTelemetry(this IServiceCollection services)
     {
+        // Instrumentation extensions must register their services before the host
+        // builds its IServiceProvider. Keep runtime feature switches in options filters.
+        services.AddOptions<AspNetCoreTraceInstrumentationOptions>()
+            .Configure<IOptions<OpenTelemetryOptions>>((instrumentation, options) =>
+                instrumentation.Filter = _ => options.Value.AspNetCoreEnabled);
+
+        services.AddOptions<HttpClientTraceInstrumentationOptions>()
+            .Configure<IOptions<OpenTelemetryOptions>>((instrumentation, options) =>
+                instrumentation.FilterHttpRequestMessage = _ => options.Value.HttpClientEnabled);
+
+        services.AddOpenTelemetry()
+            .WithTracing(tracing =>
+                tracing
+                    .AddAspNetCoreInstrumentation()
+                    .AddHttpClientInstrumentation());
+
+        // These settings only mutate the provider builder and do not add services
+        // after the host's service provider has been created.
         services.ConfigureOpenTelemetryTracerProvider((serviceProvider, builder) =>
         {
             var options = serviceProvider.GetRequiredService<IOptions<OpenTelemetryOptions>>().Value;
@@ -19,18 +39,6 @@ internal static class OpenTelemetryRegistration
             builder.SetResourceBuilder(CreateResource(options, identity, environment));
             builder.SetSampler(CreateSampler(options));
             builder.AddSource(options.ActivitySourceNames);
-
-            if (options.AspNetCoreEnabled)
-            {
-                builder.AddAspNetCoreInstrumentation();
-                builder.AddSource("Microsoft.AspNetCore", "Microsoft.AspNetCore.Hosting");
-            }
-
-            if (options.HttpClientEnabled)
-            {
-                builder.AddHttpClientInstrumentation();
-                builder.AddSource("System.Net.Http");
-            }
 
             foreach (var processor in serviceProvider.GetServices<BaseProcessor<Activity>>())
                 builder.AddProcessor(processor);
@@ -65,4 +73,3 @@ internal static class OpenTelemetryRegistration
             _ => throw new InvalidOperationException("Unsupported trace sampling strategy.")
         };
 }
-
