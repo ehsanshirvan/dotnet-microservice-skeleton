@@ -38,10 +38,15 @@ public static class ServiceActivitySources
 
 internal static class OpenTelemetryOptionsRegistration
 {
-    internal static void AddOpenTelemetryOptions(
+    internal static bool AddOpenTelemetryOptions(
         this IServiceCollection services,
         IConfiguration configuration)
     {
+        var enabled = string.Equals(
+            configuration["OpenTelemetry:Enabled"],
+            bool.TrueString,
+            StringComparison.OrdinalIgnoreCase);
+
         services.AddOptions<OpenTelemetryOptions>()
             .BindAtStartup(configuration.GetSection(OpenTelemetryOptions.SectionName))
             .Configure(options =>
@@ -65,5 +70,7 @@ internal static class OpenTelemetryOptionsRegistration
                     && options.ActivitySourceNames.Distinct(StringComparer.Ordinal).Count() == options.ActivitySourceNames.Length,
                 "OpenTelemetry:ActivitySourceNames must contain unique, non-empty source names.")
             .ValidateOnStart();
+
+        return enabled;
     }
 }
