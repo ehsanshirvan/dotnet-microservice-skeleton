@@ -70,7 +70,11 @@ public sealed class OpenTelemetryTracingTests
 
         var server = application.Services.GetRequiredService<IServer>();
         var address = new Uri(server.Features.Get<IServerAddressesFeature>()!.Addresses.Single());
-        using var client = new HttpClient { BaseAddress = address };
+        using var handler = new SocketsHttpHandler
+        {
+            ActivityHeadersPropagator = DistributedContextPropagator.CreateNoOutputPropagator()
+        };
+        using var client = new HttpClient(handler) { BaseAddress = address };
 
         Assert.NotNull(application.Services.GetRequiredService<TracerProvider>());
         Assert.Contains(processor, application.Services.GetServices<BaseProcessor<Activity>>());
