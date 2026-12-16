@@ -20,7 +20,7 @@ try
 
     builder.Services.AddServiceLoggingOptions(builder.Configuration, builder.Environment);
     builder.Services.AddOpenTelemetryOptions(builder.Configuration);
-    if (builder.Configuration.GetValue<bool>("OpenTelemetry:Enabled"))
+    if (string.Equals(builder.Configuration["OpenTelemetry:Enabled"], bool.TrueString, StringComparison.OrdinalIgnoreCase))
         builder.Services.AddServiceOpenTelemetry();
     builder.Host.UseSerilog((context, services, loggerConfiguration) =>
         loggerConfiguration.ConfigureSerilog(
