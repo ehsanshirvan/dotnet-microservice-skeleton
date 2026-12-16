@@ -65,11 +65,17 @@ public sealed class OpenTelemetryTracingTests
         Assert.True(factory.Services.GetRequiredService<IOptions<OpenTelemetryOptions>>().Value.Enabled);
         Assert.NotNull(factory.Services.GetRequiredService<TracerProvider>());
         Assert.Contains(processor, factory.Services.GetServices<BaseProcessor<Activity>>());
+
+        using (var source = new ActivitySource(ServiceActivitySources.Default))
+        using (var customActivity = source.StartActivity("test.custom"))
+            Assert.NotNull(customActivity);
+
         client.DefaultRequestHeaders.TryAddWithoutValidation("traceparent", parent.Id);
         using var response = await client.GetAsync("/health/live");
         response.EnsureSuccessStatusCode();
 
         var serverSpans = processor.Spans.Where(span => span.Kind == ActivityKind.Server).ToArray();
+        Assert.Contains(processor.Spans, span => span.DisplayName == "test.custom");
         Assert.NotEmpty(serverSpans);
         Assert.Contains(
             serverSpans,
@@ -121,7 +127,8 @@ public sealed class OpenTelemetryTracingTests
         {
             ["OpenTelemetry:Enabled"] = "true",
             ["OpenTelemetry:AspNetCoreEnabled"] = "false",
-            ["OpenTelemetry:HttpClientEnabled"] = instrumentationEnabled.ToString()
+            ["OpenTelemetry:HttpClientEnabled"] = instrumentationEnabled.ToString(),
+            ["OpenTelemetry:SamplingStrategy"] = "AlwaysOn"
         });
         using var factory = new TracingApplicationFactory(processor, fixtureClient);
         using var client = factory.CreateClient();
