@@ -28,7 +28,7 @@ internal sealed class OpenTelemetryOptions
 
     public bool HttpClientEnabled { get; set; } = true;
 
-    public string[] ActivitySourceNames { get; set; } = [ServiceActivitySources.Default];
+    public string[] ActivitySourceNames { get; set; } = [];
 }
 
 public static class ServiceActivitySources
@@ -44,6 +44,11 @@ internal static class OpenTelemetryOptionsRegistration
     {
         services.AddOptions<OpenTelemetryOptions>()
             .BindAtStartup(configuration.GetSection(OpenTelemetryOptions.SectionName))
+            .Configure(options =>
+            {
+                if (options.ActivitySourceNames is not { Length: > 0 })
+                    options.ActivitySourceNames = [ServiceActivitySources.Default];
+            })
             .Validate(
                 options => !string.IsNullOrWhiteSpace(options.ServiceVersion),
                 "OpenTelemetry:ServiceVersion must be a non-empty value.")
