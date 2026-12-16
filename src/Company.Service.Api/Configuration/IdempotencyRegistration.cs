@@ -21,7 +21,7 @@ public static class IdempotencyRegistration
     {
         var section = configuration.GetSection(ServiceIdempotencyOptions.SectionName);
         services.AddSingleton<IValidateOptions<ServiceIdempotencyOptions>, ServiceIdempotencyOptionsValidator>();
-        services.AddOptions<ServiceIdempotencyOptions>().BindAtStartup(section).ValidateOnStart();
+        services.AddOptions<ServiceIdempotencyOptions>().Bind(section).ValidateOnStart();
 
         if (!section.GetValue<bool>(nameof(ServiceIdempotencyOptions.Enabled))) return services;
 
