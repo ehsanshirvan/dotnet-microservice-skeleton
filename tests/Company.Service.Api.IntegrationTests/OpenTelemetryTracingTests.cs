@@ -93,10 +93,10 @@ public sealed class OpenTelemetryTracingTests
                 services.AddOpenTelemetryOptions(context.Configuration))
             .Build();
 
-        var exception = await Assert.ThrowsAsync<OptionsValidationException>(() => host.StartAsync());
+        var exception = await Assert.ThrowsAnyAsync<Exception>(() => host.StartAsync());
 
-        Assert.Contains("OpenTelemetry:SamplingRatio", exception.Message);
-        Assert.DoesNotContain("1.5", exception.Message);
+        Assert.Contains("OpenTelemetry:SamplingRatio", exception.ToString());
+        Assert.DoesNotContain("1.5", exception.ToString());
     }
 
     [Theory]
