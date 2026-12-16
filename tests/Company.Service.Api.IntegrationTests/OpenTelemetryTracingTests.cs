@@ -43,10 +43,12 @@ public sealed class OpenTelemetryTracingTests
     }
 
     [Fact]
-    public async Task RealAutofacHostRecordsCompletedServerSpanWithW3CParent()
+    public async Task RealAutofacKestrelHostRecordsCompletedServerSpanWithW3CParent()
     {
-        var processor = new InMemoryActivityProcessor();
-        using var settings = new EnvironmentVariableScope(new Dictionary<string, string?>
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Host.UseServiceProviderFactory(new AutofacServiceProviderFactory());
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Application:Name"] = "Test.Service",
             ["OpenTelemetry:Enabled"] = "true",
@@ -54,17 +56,29 @@ public sealed class OpenTelemetryTracingTests
             ["OpenTelemetry:Environment"] = "Testing",
             ["OpenTelemetry:HttpClientEnabled"] = "false"
         });
-        using var factory = new TracingApplicationFactory(processor);
+
+        builder.Services.AddServiceLoggingOptions(builder.Configuration, builder.Environment);
+        Assert.True(builder.Services.AddOpenTelemetryOptions(builder.Configuration));
+
+        var processor = new InMemoryActivityProcessor();
+        builder.Services.AddSingleton<BaseProcessor<Activity>>(processor);
+        builder.Services.AddServiceOpenTelemetry();
+
+        await using var application = builder.Build();
+        application.MapGet("/health/live", () => Results.Ok("live"));
+        await application.StartAsync();
+
+        var server = application.Services.GetRequiredService<IServer>();
+        var address = new Uri(server.Features.Get<IServerAddressesFeature>()!.Addresses.Single());
+        using var client = new HttpClient { BaseAddress = address };
+
+        Assert.NotNull(application.Services.GetRequiredService<TracerProvider>());
+        Assert.Contains(processor, application.Services.GetServices<BaseProcessor<Activity>>());
 
         using var parent = new Activity("external-parent")
             .SetIdFormat(ActivityIdFormat.W3C)
             .SetParentId(ActivityTraceId.CreateRandom(), ActivitySpanId.CreateRandom(), ActivityTraceFlags.Recorded)
             .Start();
-        using var client = factory.CreateClient();
-
-        Assert.True(factory.Services.GetRequiredService<IOptions<OpenTelemetryOptions>>().Value.Enabled);
-        Assert.NotNull(factory.Services.GetRequiredService<TracerProvider>());
-        Assert.Contains(processor, factory.Services.GetServices<BaseProcessor<Activity>>());
 
         using (var source = new ActivitySource(ServiceActivitySources.Default))
         using (var customActivity = source.StartActivity("test.custom"))
@@ -81,8 +95,7 @@ public sealed class OpenTelemetryTracingTests
             serverSpans,
             span => span.TraceId == parent.TraceId && span.ParentSpanId == parent.SpanId);
 
-        Assert.NotNull(factory.Services.GetRequiredService<TracerProvider>());
-        AssertResourceIdentity(factory.Services);
+        AssertResourceIdentity(application.Services);
     }
 
     [Fact]
