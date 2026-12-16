@@ -161,23 +161,56 @@ public sealed class OpenTelemetryTracingTests
     public void SerilogUsesNativeTraceFieldsOnlyWhenTracingIsEnabled()
     {
         using var activity = new Activity("request").SetIdFormat(ActivityIdFormat.W3C).Start();
-        var sink = new CollectingSink();
-        using var logger = new LoggerConfiguration()
-            .WriteTo.Sink(sink)
-            .CreateLogger();
 
-        logger.Information("correlated event");
+        var enabledSink = new CollectingSink();
+        var enabledDirectory = Path.Combine(Path.GetTempPath(), $"otel-logs-{Guid.NewGuid():N}");
+        using (var logger = new LoggerConfiguration()
+            .ConfigureSerilog(
+                new ServiceLoggingOptions { Directory = enabledDirectory },
+                new ServiceIdentityOptions { Name = "Test.Service" },
+                new TestHostEnvironment { ContentRootPath = enabledDirectory },
+                tracingEnabled: true)
+            .WriteTo.Sink(enabledSink)
+            .CreateLogger())
+        {
+            logger.Information("correlated event");
+        }
 
-        var logEvent = Assert.Single(sink.Events);
-        using var writer = new StringWriter(CultureInfo.InvariantCulture);
+        var enabledEvent = Assert.Single(enabledSink.Events);
+        using var enabledWriter = new StringWriter(CultureInfo.InvariantCulture);
         new MessageTemplateTextFormatter(
             SerilogConfiguration.GetOutputTemplate(tracingEnabled: true),
-            CultureInfo.InvariantCulture).Format(logEvent, writer);
+            CultureInfo.InvariantCulture).Format(enabledEvent, enabledWriter);
 
-        Assert.Contains(activity!.TraceId.ToHexString(), writer.ToString());
-        Assert.Contains(activity.SpanId.ToHexString(), writer.ToString());
-        Assert.DoesNotContain("{TraceId}", SerilogConfiguration.GetOutputTemplate(tracingEnabled: false));
-        Assert.DoesNotContain("{SpanId}", SerilogConfiguration.GetOutputTemplate(tracingEnabled: false));
+        Assert.Contains(activity!.TraceId.ToHexString(), enabledWriter.ToString());
+        Assert.Contains(activity.SpanId.ToHexString(), enabledWriter.ToString());
+
+        var disabledSink = new CollectingSink();
+        var disabledDirectory = Path.Combine(Path.GetTempPath(), $"otel-logs-{Guid.NewGuid():N}");
+        using (var logger = new LoggerConfiguration()
+            .ConfigureSerilog(
+                new ServiceLoggingOptions { Directory = disabledDirectory },
+                new ServiceIdentityOptions { Name = "Test.Service" },
+                new TestHostEnvironment { ContentRootPath = disabledDirectory },
+                tracingEnabled: false)
+            .WriteTo.Sink(disabledSink)
+            .CreateLogger())
+        {
+            logger.Information("uncorrelated output");
+        }
+
+        var disabledEvent = Assert.Single(disabledSink.Events);
+        using var disabledWriter = new StringWriter(CultureInfo.InvariantCulture);
+        new MessageTemplateTextFormatter(
+            SerilogConfiguration.GetOutputTemplate(tracingEnabled: false),
+            CultureInfo.InvariantCulture).Format(disabledEvent, disabledWriter);
+
+        Assert.DoesNotContain(activity.TraceId.ToHexString(), disabledWriter.ToString());
+        Assert.DoesNotContain(activity.SpanId.ToHexString(), disabledWriter.ToString());
+        if (Directory.Exists(enabledDirectory))
+            Directory.Delete(enabledDirectory, recursive: true);
+        if (Directory.Exists(disabledDirectory))
+            Directory.Delete(disabledDirectory, recursive: true);
     }
 
     private static void AssertResourceIdentity(IServiceProvider services)
