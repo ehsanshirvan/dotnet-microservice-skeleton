@@ -27,6 +27,10 @@ internal static class OpenTelemetryRegistration
                 builder.AddHttpClientInstrumentation();
 
             builder.AddSource(options.ActivitySourceNames);
+            builder.AddSource(
+                "Microsoft.AspNetCore",
+                "Microsoft.AspNetCore.Hosting",
+                "System.Net.Http");
 
             foreach (var processor in serviceProvider.GetServices<BaseProcessor<Activity>>())
                 builder.AddProcessor(processor);
