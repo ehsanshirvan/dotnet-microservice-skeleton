@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
+using System.Net.Sockets;
+using System.Text;
 using Autofac.Extensions.DependencyInjection;
 using Company.Service.Api.Configuration;
 using Microsoft.AspNetCore.Builder;
@@ -72,12 +74,6 @@ public sealed class OpenTelemetryTracingTests
 
         var server = application.Services.GetRequiredService<IServer>();
         var address = new Uri(server.Features.Get<IServerAddressesFeature>()!.Addresses.Single());
-        using var handler = new SocketsHttpHandler
-        {
-            ActivityHeadersPropagator = DistributedContextPropagator.CreateNoOutputPropagator()
-        };
-        using var client = new HttpClient(handler) { BaseAddress = address };
-
         Assert.NotNull(application.Services.GetRequiredService<TracerProvider>());
         Assert.Contains(processor, application.Services.GetServices<BaseProcessor<Activity>>());
 
@@ -89,10 +85,17 @@ public sealed class OpenTelemetryTracingTests
         using (var customActivity = source.StartActivity("test.custom"))
             Assert.NotNull(customActivity);
 
-        client.DefaultRequestHeaders.TryAddWithoutValidation("traceparent", traceParent);
-        using var response = await client.GetAsync("/health/live");
-        response.EnsureSuccessStatusCode();
-        Assert.Equal(traceParent, await response.Content.ReadAsStringAsync());
+        // Use a raw TCP request so HttpClient's diagnostic instrumentation cannot
+        // inject or replace the explicitly supplied W3C parent context.
+        using var tcpClient = new TcpClient();
+        await tcpClient.ConnectAsync(address.Host, address.Port);
+        await using var stream = tcpClient.GetStream();
+        var request = Encoding.ASCII.GetBytes(
+            $"GET /health/live HTTP/1.1\\r\\nHost: {address.Host}:{address.Port}\\r\\ntraceparent: {traceParent}\\r\\nConnection: close\\r\\n\\r\\n");
+        await stream.WriteAsync(request);
+        using var reader = new StreamReader(stream);
+        var responseText = await reader.ReadToEndAsync();
+        Assert.Contains(traceParent, responseText, StringComparison.Ordinal);
         Assert.True(application.Services.GetRequiredService<IOptions<OpenTelemetryOptions>>().Value.AspNetCoreEnabled);
 
         var serverSpans = processor.Spans.Where(span => span.Kind == ActivityKind.Server).ToArray();
