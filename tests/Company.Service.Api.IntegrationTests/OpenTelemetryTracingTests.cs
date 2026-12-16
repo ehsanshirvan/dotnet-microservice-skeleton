@@ -52,8 +52,6 @@ public sealed class OpenTelemetryTracingTests
 
         using var parent = new Activity("external-parent").SetIdFormat(ActivityIdFormat.W3C).Start();
         using var client = factory.CreateClient();
-        client.DefaultRequestHeaders.TryAddWithoutValidation("traceparent", parent!.Id);
-
         using var response = await client.GetAsync("/health/live");
         response.EnsureSuccessStatusCode();
 
