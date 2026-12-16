@@ -36,25 +36,20 @@ Do not write passwords, access tokens, secrets, or sensitive request/response pa
 
 ## Optional distributed tracing
 
-OpenTelemetry distributed tracing is disabled by default. When enabled, the API creates server spans for ASP.NET Core requests, client spans for HttpClient requests, and exports traces using OTLP. It does not configure application Metrics or Logs export, deploy an OpenTelemetry Collector, or configure Jaeger. The existing Serilog sinks remain unchanged; while a W3C Activity is active, log events are enriched with `TraceId` and `SpanId`.
+OpenTelemetry distributed tracing is disabled by default. When enabled, the API records ASP.NET Core server spans, HttpClient client spans, and application spans from the configured Activity sources. This PR provides instrumentation and W3C Trace Context propagation only: it does not export spans, require a collector endpoint, or send telemetry to an external destination. Metrics and Logs export are out of scope. The existing Serilog sinks remain unchanged; when tracing is enabled, Serilog's native `TraceId` and `SpanId` fields are included in console and file output.
 
-The resource uses `Application:Name` as `service.name`, `OpenTelemetry:ServiceVersion` as `service.version`, and `OpenTelemetry:Environment` as `deployment.environment.name`. If Environment is empty, the host environment name is used.
+The resource uses the canonical `Application:Name` value as `service.name`, `OpenTelemetry:ServiceVersion` as `service.version`, and `OpenTelemetry:Environment` as `deployment.environment.name`. If Environment is empty, the host environment name is used.
 
 | Key | Purpose | Default |
 | --- | --- | --- |
-| `OpenTelemetry:Enabled` | Enable tracing and OTLP export | `false` |
+| `OpenTelemetry:Enabled` | Enable tracing instrumentation | `false` |
 | `OpenTelemetry:ServiceVersion` | Resource service version | `1.0.0` |
 | `OpenTelemetry:Environment` | Deployment environment resource attribute | host environment |
-| `OpenTelemetry:OtlpEndpoint` | Absolute OTLP endpoint | empty; required when enabled |
-| `OpenTelemetry:Protocol` | `Grpc` or `HttpProtobuf` | `Grpc` |
 | `OpenTelemetry:SamplingStrategy` | `AlwaysOn`, `AlwaysOff`, `TraceIdRatioBased`, or `ParentBased` | `ParentBased` |
 | `OpenTelemetry:SamplingRatio` | Ratio for ratio-based and parent-based root sampling | `1.0` |
-| `OpenTelemetry:ExporterTimeoutSeconds` | Export request timeout | `10` |
 | `OpenTelemetry:AspNetCoreEnabled` | Collect inbound ASP.NET Core spans | `true` |
 | `OpenTelemetry:HttpClientEnabled` | Collect outbound HttpClient spans | `true` |
 | `OpenTelemetry:ActivitySourceNames` | Application ActivitySource names to listen to | `Company.Service.Api` |
-
-All deployment-specific endpoint and transport details must be supplied by the deployment environment. The repository does not assume a collector hostname, TLS/authentication policy, or OTLP receiver path. Use HTTPS where required by the deployment. The OTLP exporter uses its own bounded timeout; an unavailable receiver must not prevent application startup.
 
 For custom spans, use the .NET `ActivitySource` API and register the source name in `OpenTelemetry:ActivitySourceNames`:
 
@@ -65,9 +60,7 @@ using var activity = ActivitySource.StartActivity("orders.process");
 activity?.SetTag("order.operation", "process");
 ```
 
-Keep tags low-cardinality and do not attach credentials, tokens, personal data, or sensitive business payloads. W3C Trace Context is used for HTTP propagation. Instrumentation and exporter packages are infrastructure dependencies of the API only; Application and Domain do not reference OpenTelemetry packages.
-
-The package family is selected per target framework: OpenTelemetry 1.20.1 for .NET 8 and .NET 10, and 1.21.0 for .NET 11. The .NET 11 line uses the first stable release that explicitly adds .NET 11 support; 1.21.0 no longer supports .NET 8. The compatibility workflow verifies .NET 8/10/11 with CQRS both disabled and enabled.
+Keep tags low-cardinality and do not attach credentials, tokens, personal data, or sensitive business payloads. W3C Trace Context is used for HTTP propagation. Instrumentation packages are infrastructure dependencies of the API only; Application and Domain do not reference OpenTelemetry packages. OTLP export and collector-specific endpoint/protocol settings belong in a separate follow-up once the deployment contract is confirmed.
 
 ## Optional HashiCorp Vault configuration
 
