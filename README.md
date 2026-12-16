@@ -60,7 +60,7 @@ using var activity = ActivitySource.StartActivity("orders.process");
 activity?.SetTag("order.operation", "process");
 ```
 
-Keep tags low-cardinality and do not attach credentials, tokens, personal data, or sensitive business payloads. W3C Trace Context is used for HTTP propagation. Instrumentation packages are infrastructure dependencies of the API only; Application and Domain do not reference OpenTelemetry packages. OTLP export and collector-specific endpoint/protocol settings belong in a separate follow-up once the deployment contract is confirmed.
+Keep tags low-cardinality and do not attach credentials, tokens, personal data, or sensitive business payloads. W3C Trace Context is used for HTTP propagation. The OpenTelemetry SDK and instrumentation packages are infrastructure dependencies of the API only; Application and Domain do not reference OpenTelemetry packages. OTLP export and collector-specific endpoint/protocol settings belong in a separate follow-up once the deployment contract is confirmed.
 
 ## Optional HashiCorp Vault configuration
 
