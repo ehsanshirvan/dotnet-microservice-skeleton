@@ -40,7 +40,7 @@ internal static class OpenTelemetryRegistration
             return builder.Build();
         });
 
-        services.AddHostedService<OpenTelemetryStartupService>();
+        services.AddSingleton<IStartupFilter, OpenTelemetryStartupFilter>();
 
         return services;
     }
@@ -72,13 +72,11 @@ internal static class OpenTelemetryRegistration
         };
 }
 
-internal sealed class OpenTelemetryStartupService(IServiceProvider serviceProvider) : IHostedService
+internal sealed class OpenTelemetryStartupFilter(IServiceProvider serviceProvider) : IStartupFilter
 {
-    public Task StartAsync(CancellationToken cancellationToken)
+    public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next)
     {
         _ = serviceProvider.GetRequiredService<TracerProvider>();
-        return Task.CompletedTask;
+        return next;
     }
-
-    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }
