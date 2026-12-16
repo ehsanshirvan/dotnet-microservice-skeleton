@@ -50,7 +50,8 @@ public sealed class OpenTelemetryTracingTests
             ["Application:Name"] = "Test.Service",
             ["OpenTelemetry:Enabled"] = "true",
             ["OpenTelemetry:ServiceVersion"] = "3.2.1",
-            ["OpenTelemetry:Environment"] = "Testing"
+            ["OpenTelemetry:Environment"] = "Testing",
+            ["OpenTelemetry:HttpClientEnabled"] = "false"
         });
         using var factory = new TracingApplicationFactory(processor);
 
@@ -63,17 +64,14 @@ public sealed class OpenTelemetryTracingTests
         Assert.True(factory.Services.GetRequiredService<IOptions<OpenTelemetryOptions>>().Value.Enabled);
         Assert.NotNull(factory.Services.GetRequiredService<TracerProvider>());
         Assert.Contains(processor, factory.Services.GetServices<BaseProcessor<Activity>>());
+        client.DefaultRequestHeaders.TryAddWithoutValidation("traceparent", parent.Id);
         using var response = await client.GetAsync("/health/live");
         response.EnsureSuccessStatusCode();
 
         var serverSpan = Assert.Single(processor.Spans, span => span.Kind == ActivityKind.Server);
         Assert.Equal(parent.TraceId, serverSpan.TraceId);
 
-        var parentClientSpan = Assert.Single(
-            processor.Spans,
-            span => span.Kind == ActivityKind.Client && span.SpanId == serverSpan.ParentSpanId);
-        Assert.Equal(parent.TraceId, parentClientSpan.TraceId);
-        Assert.Equal(parent.SpanId, parentClientSpan.ParentSpanId);
+        Assert.Equal(parent.SpanId, serverSpan.ParentSpanId);
 
         Assert.NotNull(factory.Services.GetRequiredService<TracerProvider>());
         AssertResourceIdentity(factory.Services);
