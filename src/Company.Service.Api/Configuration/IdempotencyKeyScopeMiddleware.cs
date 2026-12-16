@@ -45,7 +45,7 @@ public sealed class IdempotencyKeyScopeMiddleware(RequestDelegate next, IOptions
             return;
         }
 
-        var scopedValue = string.Join("\n", subject, tenant, context.Request.Method, context.Request.Path, keys[0]);
+        var scopedValue = string.Join("\n", subject, tenant, context.Request.Method, context.Request.Path, context.Request.QueryString, keys[0]);
         var scopedKey = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(scopedValue)));
         context.Request.Headers[_options.HeaderKeyName] = scopedKey;
         await next(context);
