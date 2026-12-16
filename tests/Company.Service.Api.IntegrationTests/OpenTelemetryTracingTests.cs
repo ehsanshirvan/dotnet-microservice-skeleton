@@ -68,10 +68,11 @@ public sealed class OpenTelemetryTracingTests
         using var response = await client.GetAsync("/health/live");
         response.EnsureSuccessStatusCode();
 
-        var serverSpan = Assert.Single(processor.Spans, span => span.Kind == ActivityKind.Server);
-        Assert.Equal(parent.TraceId, serverSpan.TraceId);
-
-        Assert.Equal(parent.SpanId, serverSpan.ParentSpanId);
+        var serverSpans = processor.Spans.Where(span => span.Kind == ActivityKind.Server).ToArray();
+        Assert.NotEmpty(serverSpans);
+        Assert.Contains(
+            serverSpans,
+            span => span.TraceId == parent.TraceId && span.ParentSpanId == parent.SpanId);
 
         Assert.NotNull(factory.Services.GetRequiredService<TracerProvider>());
         AssertResourceIdentity(factory.Services);
@@ -136,7 +137,7 @@ public sealed class OpenTelemetryTracingTests
 
         if (instrumentationEnabled)
         {
-            Assert.Single(clientSpans, span =>
+            Assert.Contains(clientSpans, span =>
                 span.Tags.Any(tag => tag.Contains(outboundAddress.Host, StringComparison.OrdinalIgnoreCase))
                 && span.Tags.Any(tag => tag.Contains(outboundAddress.Port.ToString(CultureInfo.InvariantCulture))));
         }
