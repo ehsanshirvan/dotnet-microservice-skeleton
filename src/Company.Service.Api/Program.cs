@@ -19,8 +19,7 @@ try
     builder.Host.UseServiceProviderFactory(new AutofacServiceProviderFactory());
 
     builder.Services.AddServiceLoggingOptions(builder.Configuration, builder.Environment);
-    builder.Services.AddOpenTelemetryOptions(builder.Configuration);
-    if (string.Equals(builder.Configuration["OpenTelemetry:Enabled"], bool.TrueString, StringComparison.OrdinalIgnoreCase))
+    if (builder.Services.AddOpenTelemetryOptions(builder.Configuration))
         builder.Services.AddServiceOpenTelemetry();
     builder.Host.UseSerilog((context, services, loggerConfiguration) =>
         loggerConfiguration.ConfigureSerilog(
