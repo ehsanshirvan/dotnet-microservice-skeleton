@@ -33,6 +33,7 @@ try
 
     builder.Services.AddExternalServices(builder.Configuration, typeof(ExternalServiceAttribute).Assembly);
     builder.Services.AddServiceRedisCache(builder.Configuration);
+    builder.Services.AddServiceIdempotency(builder.Configuration);
     builder.Services.AddHealthChecks();
     builder.Services.AddServiceRateLimiting(builder.Configuration);
     builder.Services.AddKeycloakOptions(builder.Configuration);

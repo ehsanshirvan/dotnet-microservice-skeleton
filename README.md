@@ -111,6 +111,28 @@ The service does not register Redis caching unless explicitly configured. Supply
 
 Resolve the standard `IDistributedCache` from DI in the Infrastructure adapter that implements the consuming use case's port. The Redis cache is a singleton and connects lazily on the first cache operation. Decide cache keys, TTL, and outage behavior per use case; this optional cache is not a readiness dependency. It does not configure Redisson, distributed locks, or persistent application state.
 
+## Optional API idempotency
+
+HTTP idempotency is disabled by default and uses Redis as its only storage provider; it does not create Oracle tables, EF Core entities, or migrations. Enable Redis using the existing `ConnectionStrings:Redis` and `RedisCache:InstanceName` settings, then set `Idempotency:Enabled` to `true`. Redis is shared by service instances and is used through the standard `IDistributedCache` abstraction. The RedLock.net provider is registered for distributed coordination and its Redis connection is created lazily on the first idempotent request.
+
+All application-owned settings are bound once to the strongly typed `ServiceIdempotencyOptions` using the repository's `BindAtStartup` convention and validated at startup. Runtime consumers use `IOptions<T>`; no controller reads `IConfiguration`.
+
+| Key | Purpose | Default |
+| --- | --- | --- |
+| `Idempotency:Enabled` | Register idempotency services | `false` |
+| `Idempotency:HeaderKeyName` | Request key header | `Idempotency-Key` |
+| `Idempotency:RetentionPeriod` | Redis retention period | `2.00:00:00` |
+| `Idempotency:DistributedCacheKeysPrefix` | Service-specific Redis key prefix | `Company.Service.Api:Idempotency:` |
+| `Idempotency:DistributedLockTimeout` | Distributed lock acquisition timeout | `00:00:05` |
+| `Idempotency:CacheOnlySuccessResponses` | Cache only 2xx responses | `true` |
+| `Idempotency:IsIdempotencyOptional` | Allow missing keys on opted-in actions | `false` |
+
+Apply `[Idempotent(UseIdempotencyOption = true)]` only to controller actions whose write operation has an approved idempotency contract (normally POST or PATCH). The feature is opt-in: endpoints without the attribute are unchanged. The global options supply the header, retention, key prefix, success-response policy and distributed-lock timeout. Do not apply the attribute to an entire controller unless every write action on it is intended to be idempotent. Ensure response DTOs meet the library's serialization requirements; the library documents `[Serializable]` for cached response types. Use a unique key per logical operation and do not reuse it for a different request payload.
+
+Redis is the source of truth for the idempotency response cache. Configure Redis persistence, availability, access controls and an eviction policy appropriate for this data; an eviction or loss of Redis state can allow a later retry to execute again. The lock coordinates concurrent requests across service instances, but this mechanism does not provide an atomic transaction between Redis and an independent business database or external side effect. For critical workflows, the business operation still needs its own transactional/outbox or downstream idempotency protection. Redis is not a substitute for exactly-once business processing.
+
+`Idempotency` remains disabled unless explicitly enabled, and startup fails if it is enabled without a registered distributed cache. No Redis connection is opened by options validation.
+
 ## Request validation
 
 The API registers public FluentValidation validators from its own assembly. For a request DTO, define an `AbstractValidator<TRequest>` alongside the API feature and inject `IValidator<TRequest>` into its controller. Call `ValidateAsync(request, cancellationToken)` before invoking the use case. If validation fails, add the field errors to `ModelState` and return `ValidationProblem(ModelState)` for the standard HTTP 400 response. MVC's automatic model-binding validation is unchanged.
