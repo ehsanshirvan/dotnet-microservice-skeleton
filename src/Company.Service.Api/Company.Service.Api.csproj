@@ -22,6 +22,8 @@
     <JwtBearerVersion Condition="'$(TargetFramework)' == 'net11.0'">11.0.1</JwtBearerVersion>
     <BclCryptographyVersion Condition="'$(TargetFramework)' == 'net10.0'">10.0.16</BclCryptographyVersion>
     <BclCryptographyVersion Condition="'$(TargetFramework)' == 'net11.0'">11.0.1</BclCryptographyVersion>
+    <OpenTelemetryVersion Condition="'$(TargetFramework)' == 'net11.0'">1.21.0</OpenTelemetryVersion>
+    <OpenTelemetryVersion Condition="'$(TargetFramework)' != 'net11.0'">1.20.1</OpenTelemetryVersion>
   </PropertyGroup>
 
   <ItemGroup>
@@ -36,5 +38,9 @@
     <PackageReference Include="Swashbuckle.AspNetCore" Version="$(SwashbuckleVersion)" />
     <PackageReference Include="Swashbuckle.AspNetCore.Newtonsoft" Version="$(SwashbuckleVersion)" />
     <PackageReference Include="Serilog.AspNetCore" Version="8.0.3" />
+    <PackageReference Include="OpenTelemetry" Version="$(OpenTelemetryVersion)" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="$(OpenTelemetryVersion)" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="$(OpenTelemetryVersion)" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Http" Version="$(OpenTelemetryVersion)" />
   </ItemGroup>
 </Project>

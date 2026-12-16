@@ -34,6 +34,34 @@ Console output receives all events at or above the configured minimum level. Fil
 
 Do not write passwords, access tokens, secrets, or sensitive request/response payloads to logs. Request logging records method, path, status code, and elapsed time; it does not capture request or response bodies.
 
+## Optional distributed tracing
+
+OpenTelemetry distributed tracing is disabled by default. When enabled, the API records ASP.NET Core server spans, HttpClient client spans, and application spans from the configured Activity sources. This PR provides instrumentation and W3C Trace Context propagation only: it does not export spans, require a collector endpoint, or send telemetry to an external destination. Metrics and Logs export are out of scope. The existing Serilog sinks remain unchanged; when tracing is enabled, Serilog's native `TraceId` and `SpanId` fields are included in console and file output.
+
+The resource uses the canonical `Application:Name` value as `service.name`, `OpenTelemetry:ServiceVersion` as `service.version`, and `OpenTelemetry:Environment` as `deployment.environment.name`. If Environment is empty, the host environment name is used.
+
+| Key | Purpose | Default |
+| --- | --- | --- |
+| `OpenTelemetry:Enabled` | Enable tracing instrumentation | `false` |
+| `OpenTelemetry:ServiceVersion` | Resource service version | `1.0.0` |
+| `OpenTelemetry:Environment` | Deployment environment resource attribute | host environment |
+| `OpenTelemetry:SamplingStrategy` | `AlwaysOn`, `AlwaysOff`, `TraceIdRatioBased`, or `ParentBased` | `ParentBased` |
+| `OpenTelemetry:SamplingRatio` | Ratio for ratio-based and parent-based root sampling | `1.0` |
+| `OpenTelemetry:AspNetCoreEnabled` | Collect inbound ASP.NET Core spans | `true` |
+| `OpenTelemetry:HttpClientEnabled` | Collect outbound HttpClient spans | `true` |
+| `OpenTelemetry:ActivitySourceNames` | Application ActivitySource names to listen to | `Company.Service.Api` |
+
+For custom spans, use the .NET `ActivitySource` API and register the source name in `OpenTelemetry:ActivitySourceNames`:
+
+```csharp
+private static readonly ActivitySource ActivitySource = new("Company.Service.Api");
+
+using var activity = ActivitySource.StartActivity("orders.process");
+activity?.SetTag("order.operation", "process");
+```
+
+Keep tags low-cardinality and do not attach credentials, tokens, personal data, or sensitive business payloads. W3C Trace Context is used for HTTP propagation. The OpenTelemetry SDK and instrumentation packages are infrastructure dependencies of the API only; Application and Domain do not reference OpenTelemetry packages. OTLP export and collector-specific endpoint/protocol settings belong in a separate follow-up once the deployment contract is confirmed.
+
 ## Optional HashiCorp Vault configuration
 
 Vault integration is disabled by default. When enabled, the API loads one KV v2 secret during the pre-DI configuration bootstrap using the AppRole flow implemented by this integration. These are implementation choices for this optional provider, not a declaration of an organization-wide Vault authentication or secret-path standard. The loaded values become part of `IConfiguration`, so existing options binding and service registration can consume them without depending on Vault types.
