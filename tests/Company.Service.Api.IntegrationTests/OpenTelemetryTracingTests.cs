@@ -1,20 +1,22 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.Net;
-using System.Net.Sockets;
-using System.Text;
+using System.Globalization;
 using Company.Service.Api.Configuration;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using OpenTelemetry;
+using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 using Serilog;
 using Serilog.Core;
 using Serilog.Events;
+using Serilog.Formatting.Display;
 using Xunit;
 
 namespace Company.Service.Api.IntegrationTests;
@@ -22,38 +24,101 @@ namespace Company.Service.Api.IntegrationTests;
 public sealed class OpenTelemetryTracingTests
 {
     [Fact]
-    public void DisabledRegistrationDoesNotAddATracerProvider()
+    public async Task DisabledTracingStartsTheRealAutofacHostWithoutRegisteringATracerProvider()
     {
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["OpenTelemetry:Enabled"] = "false"
-            })
-            .Build();
-        var services = new ServiceCollection();
+        using var factory = new TracingApplicationFactory(
+            new Dictionary<string, string?> { ["OpenTelemetry:Enabled"] = "false" });
 
-        var options = services.AddOpenTelemetryOptions(configuration);
-        services.AddServiceOpenTelemetry(options);
+        using var client = factory.CreateClient();
+        using var response = await client.GetAsync("/health/live");
 
-        Assert.DoesNotContain(services, descriptor => descriptor.ServiceType == typeof(TracerProvider));
+        response.EnsureSuccessStatusCode();
+        Assert.Null(factory.Services.GetService<TracerProvider>());
     }
 
     [Fact]
-    public void EnabledRegistrationAddsATracerProvider()
+    public async Task RealAutofacHostRecordsCompletedServerSpanWithW3CParent()
     {
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
+        var processor = new InMemoryActivityProcessor();
+        using var factory = new TracingApplicationFactory(
+            new Dictionary<string, string?>
+            {
+                ["Application:Name"] = "Test.Service",
+                ["OpenTelemetry:Enabled"] = "true",
+                ["OpenTelemetry:ServiceVersion"] = "3.2.1",
+                ["OpenTelemetry:Environment"] = "Testing"
+            },
+            processor);
+
+        using var parent = new Activity("external-parent").SetIdFormat(ActivityIdFormat.W3C).Start();
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.TryAddWithoutValidation("traceparent", parent!.Id);
+
+        using var response = await client.GetAsync("/health/live");
+        response.EnsureSuccessStatusCode();
+
+        var serverSpan = Assert.Single(processor.Spans.Where(span => span.Kind == ActivityKind.Server));
+        Assert.Equal(parent.TraceId, serverSpan.TraceId);
+
+        var parentClientSpan = Assert.Single(processor.Spans.Where(
+            span => span.Kind == ActivityKind.Client && span.SpanId == serverSpan.ParentSpanId));
+        Assert.Equal(parent.TraceId, parentClientSpan.TraceId);
+        Assert.Equal(parent.SpanId, parentClientSpan.ParentSpanId);
+
+        Assert.NotNull(factory.Services.GetRequiredService<TracerProvider>());
+        AssertResourceIdentity(factory.Services);
+    }
+
+    [Fact]
+    public void InvalidEnabledConfigurationRejectsRealHostStartupWithSanitizedKey()
+    {
+        using var factory = new TracingApplicationFactory(new Dictionary<string, string?>
+        {
+            ["OpenTelemetry:Enabled"] = "true",
+            ["OpenTelemetry:SamplingRatio"] = "1.5"
+        });
+
+        var exception = Assert.ThrowsAny<Exception>(() => factory.CreateClient());
+
+        Assert.Contains("OpenTelemetry:SamplingRatio", exception.ToString());
+        Assert.DoesNotContain("1.5", exception.ToString());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HttpClientInstrumentationControlsRecordedClientSpans(bool instrumentationEnabled)
+    {
+        using var fixture = new TestServer(new WebHostBuilder()
+            .Configure(application => application.Run(context => context.Response.WriteAsync("fixture"))));
+        var fixtureClient = fixture.CreateClient();
+        fixtureClient.BaseAddress = new Uri("http://otel-fixture/");
+
+        var processor = new InMemoryActivityProcessor();
+        using var factory = new TracingApplicationFactory(
+            new Dictionary<string, string?>
             {
                 ["OpenTelemetry:Enabled"] = "true",
-                ["OpenTelemetry:OtlpEndpoint"] = "http://127.0.0.1:4318"
-            })
-            .Build();
-        var services = new ServiceCollection();
+                ["OpenTelemetry:AspNetCoreEnabled"] = "false",
+                ["OpenTelemetry:HttpClientEnabled"] = instrumentationEnabled.ToString()
+            },
+            processor,
+            fixtureClient);
 
-        var options = services.AddOpenTelemetryOptions(configuration);
-        services.AddServiceOpenTelemetry(options);
+        using var client = factory.CreateClient();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var response = await client.GetAsync("/__otel/client", timeout.Token);
+        response.EnsureSuccessStatusCode();
 
-        Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(TracerProvider));
+        var fixtureClientSpans = processor.Spans
+            .Where(span => span.Kind == ActivityKind.Client)
+            .Where(span => span.Tags.Any(tag => tag.Contains("otel-fixture", StringComparison.OrdinalIgnoreCase)))
+            .ToArray();
+
+        if (instrumentationEnabled)
+            Assert.Single(fixtureClientSpans);
+        else
+            Assert.Empty(fixtureClientSpans);
     }
 
     [Theory]
@@ -73,243 +138,159 @@ public sealed class OpenTelemetryTracingTests
     }
 
     [Fact]
-    public void ActivitySourceCreatesParentAndChildSpansWithSharedTraceId()
+    public void ResourceUsesTheCanonicalApplicationIdentityAndHostEnvironment()
     {
-        using var listener = new ActivityListener
-        {
-            ShouldListenTo = source => source.Name == ServiceActivitySources.Default,
-            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded
-        };
-        ActivitySource.AddActivityListener(listener);
+        var resource = OpenTelemetryRegistration.CreateResource(
+            new OpenTelemetryOptions { ServiceVersion = "3.2.1", Environment = "" },
+            new ServiceIdentityOptions { Name = "Canonical.Service" },
+            new TestHostEnvironment { EnvironmentName = Environments.Staging });
 
-        using var source = new ActivitySource(ServiceActivitySources.Default);
-        using var parent = source.StartActivity("parent", ActivityKind.Server);
-        using var child = source.StartActivity("child", ActivityKind.Internal);
-
-        Assert.NotNull(parent);
-        Assert.NotNull(child);
-        Assert.Equal(parent!.TraceId, child!.TraceId);
-        Assert.Equal(parent.SpanId, child.ParentSpanId);
+        Assert.Equal(
+            "Canonical.Service",
+            resource.Attributes.Single(attribute => attribute.Key == "service.name").Value);
+        Assert.Equal(
+            "3.2.1",
+            resource.Attributes.Single(attribute => attribute.Key == "service.version").Value);
+        Assert.Equal(
+            Environments.Staging,
+            resource.Attributes.Single(attribute => attribute.Key == "deployment.environment.name").Value);
     }
 
     [Fact]
-    public async Task AspNetCoreActivityContinuesIncomingW3CTraceContext()
-    {
-        ActivityContext? serverActivityContext = null;
-        ActivitySpanId? serverParentSpanId = null;
-
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["Application:Name"] = "Test.Service",
-                ["OpenTelemetry:Enabled"] = "true",
-                ["OpenTelemetry:OtlpEndpoint"] = "http://127.0.0.1:1",
-                ["OpenTelemetry:Protocol"] = "HttpProtobuf",
-                ["OpenTelemetry:ExporterTimeoutSeconds"] = "1"
-            })
-            .Build();
-
-        using var host = await new HostBuilder()
-            .ConfigureWebHost(webHost => webHost
-                .UseTestServer()
-                .ConfigureServices(services =>
-                {
-                    var options = services.AddOpenTelemetryOptions(configuration, "Testing");
-                    services.AddServiceOpenTelemetry(options);
-                })
-                .Configure(application => application.Run(async context =>
-                {
-                    serverActivityContext = Activity.Current?.Context;
-                    serverParentSpanId = Activity.Current?.ParentSpanId;
-                    await context.Response.WriteAsync("ok");
-                })))
-            .StartAsync();
-
-        using var client = host.GetTestClient();
-        using var parent = new Activity("incoming-request").SetIdFormat(ActivityIdFormat.W3C).Start();
-        Assert.NotNull(parent?.Id);
-        client.DefaultRequestHeaders.TryAddWithoutValidation("traceparent", parent!.Id);
-
-        using var response = await client.GetAsync("/");
-        response.EnsureSuccessStatusCode();
-
-        Assert.True(serverActivityContext.HasValue);
-        Assert.Equal(parent.TraceId, serverActivityContext.Value.TraceId);
-        Assert.NotEqual(parent.SpanId, serverActivityContext.Value.SpanId);
-        Assert.Equal(parent.SpanId, serverParentSpanId);
-    }
-
-    [Fact]
-    public async Task HttpClientInstrumentationInjectsW3CTraceParentHeader()
-    {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-
-        try
-        {
-            var endpoint = (IPEndPoint)listener.LocalEndpoint;
-            var configuration = new ConfigurationBuilder()
-                .AddInMemoryCollection(new Dictionary<string, string?>
-                {
-                    ["Application:Name"] = "Test.Service",
-                    ["OpenTelemetry:Enabled"] = "true",
-                    ["OpenTelemetry:OtlpEndpoint"] = "http://127.0.0.1:1",
-                    ["OpenTelemetry:Protocol"] = "HttpProtobuf",
-                    ["OpenTelemetry:ExporterTimeoutSeconds"] = "1",
-                    ["OpenTelemetry:AspNetCoreEnabled"] = "false",
-                    ["OpenTelemetry:HttpClientEnabled"] = "true"
-                })
-                .Build();
-
-            using var host = await new HostBuilder()
-                .ConfigureServices(services =>
-                {
-                    var options = services.AddOpenTelemetryOptions(configuration, "Testing");
-                    services.AddServiceOpenTelemetry(options);
-                })
-                .StartAsync();
-
-            var requestTask = Task.Run(async () =>
-            {
-                using var connection = await listener.AcceptTcpClientAsync();
-                await using var stream = connection.GetStream();
-                using var reader = new StreamReader(stream, Encoding.ASCII, leaveOpen: true);
-
-                string? receivedTraceParent = null;
-                string? line;
-                while (!string.IsNullOrEmpty(line = await reader.ReadLineAsync()))
-                {
-                    if (line.StartsWith("traceparent:", StringComparison.OrdinalIgnoreCase))
-                        receivedTraceParent = line["traceparent:".Length..].Trim();
-                }
-
-                var response = Encoding.ASCII.GetBytes(
-                    "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
-                await stream.WriteAsync(response);
-                return receivedTraceParent;
-            });
-
-            using var client = new HttpClient();
-            using var parent = new Activity("outgoing-request").SetIdFormat(ActivityIdFormat.W3C).Start();
-            Assert.NotNull(parent?.Id);
-
-            using var response = await client.GetAsync($"http://127.0.0.1:{endpoint.Port}/");
-            response.EnsureSuccessStatusCode();
-
-            var receivedTraceParent = await requestTask;
-            Assert.False(string.IsNullOrWhiteSpace(receivedTraceParent));
-            Assert.True(ActivityContext.TryParse(receivedTraceParent, null, isRemote: true, out var propagatedContext));
-            Assert.Equal(parent.TraceId, propagatedContext.TraceId);
-            Assert.NotEqual(parent.SpanId, propagatedContext.SpanId);
-        }
-        finally
-        {
-            listener.Stop();
-        }
-    }
-
-
-    [Fact]
-    public void ParsesW3CTraceParentForDistributedContextPropagation()
-    {
-        const string traceParent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
-
-        var parsed = ActivityContext.TryParse(traceParent, null, isRemote: true, out var context);
-
-        Assert.True(parsed);
-        Assert.Equal("4bf92f3577b34da6a3ce929d0e0e4736", context.TraceId.ToHexString());
-        Assert.Equal("00f067aa0ba902b7", context.SpanId.ToHexString());
-        Assert.True(context.TraceFlags.HasFlag(ActivityTraceFlags.Recorded));
-    }
-
-    [Fact]
-    public void SerilogEnricherAddsTraceAndSpanIdsFromCurrentActivity()
+    public void SerilogUsesNativeTraceFieldsOnlyWhenTracingIsEnabled()
     {
         using var activity = new Activity("request").SetIdFormat(ActivityIdFormat.W3C).Start();
         var sink = new CollectingSink();
         using var logger = new LoggerConfiguration()
-            .Enrich.With(new TraceContextLogEnricher())
             .WriteTo.Sink(sink)
             .CreateLogger();
 
         logger.Information("correlated event");
 
         var logEvent = Assert.Single(sink.Events);
-        Assert.Equal(activity!.TraceId.ToHexString(), ((ScalarValue)logEvent.Properties["TraceId"]).Value);
-        Assert.Equal(activity.SpanId.ToHexString(), ((ScalarValue)logEvent.Properties["SpanId"]).Value);
+        using var writer = new StringWriter(CultureInfo.InvariantCulture);
+        new MessageTemplateTextFormatter(
+            SerilogConfiguration.GetOutputTemplate(tracingEnabled: true),
+            CultureInfo.InvariantCulture).Format(logEvent, writer);
+
+        Assert.Contains(activity!.TraceId.ToHexString(), writer.ToString());
+        Assert.Contains(activity.SpanId.ToHexString(), writer.ToString());
+        Assert.DoesNotContain("{TraceId}", SerilogConfiguration.GetOutputTemplate(tracingEnabled: false));
+        Assert.DoesNotContain("{SpanId}", SerilogConfiguration.GetOutputTemplate(tracingEnabled: false));
     }
 
-    [Fact]
-    public void ResourceIdentityUsesApplicationNameAndConfiguredEnvironment()
+    private static void AssertResourceIdentity(IServiceProvider services)
     {
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["Application:Name"] = "Application.ServiceName",
-                ["OpenTelemetry:ServiceVersion"] = "3.2.1",
-                ["OpenTelemetry:Environment"] = "Staging"
-            })
-            .Build();
-        var services = new ServiceCollection();
+        var options = services.GetRequiredService<IOptions<OpenTelemetryOptions>>().Value;
+        var identity = services.GetRequiredService<IOptions<ServiceIdentityOptions>>().Value;
+        var environment = services.GetRequiredService<IHostEnvironment>();
+        var resource = OpenTelemetryRegistration.CreateResource(options, identity, environment);
 
-        var options = services.AddOpenTelemetryOptions(configuration, Environments.Production);
-
-        Assert.Equal("Application.ServiceName", options.ServiceName);
-        Assert.Equal("3.2.1", options.ServiceVersion);
-        Assert.Equal("Staging", options.Environment);
+        Assert.Equal(
+            identity.Name,
+            resource.Attributes.Single(attribute => attribute.Key == "service.name").Value);
     }
 
-    [Fact]
-    public void ResourceEnvironmentFallsBackToHostEnvironment()
+    private sealed class TracingApplicationFactory : WebApplicationFactory<Program>
     {
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>())
-            .Build();
-        var services = new ServiceCollection();
+        private readonly IDictionary<string, string?> _settings;
+        private readonly InMemoryActivityProcessor? _processor;
+        private readonly HttpClient? _outboundClient;
 
-        var options = services.AddOpenTelemetryOptions(configuration, Environments.Staging);
+        public TracingApplicationFactory(
+            IDictionary<string, string?> settings,
+            InMemoryActivityProcessor? processor = null,
+            HttpClient? outboundClient = null)
+        {
+            _settings = settings;
+            _processor = processor;
+            _outboundClient = outboundClient;
+        }
 
-        Assert.Equal(Environments.Staging, options.Environment);
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            builder.UseEnvironment("Testing");
+            builder.ConfigureAppConfiguration((_, configuration) =>
+                configuration.AddInMemoryCollection(_settings));
+            builder.ConfigureTestServices(services =>
+            {
+                if (_processor is not null)
+                    services.AddSingleton<BaseProcessor<Activity>>(_processor);
+
+                if (_outboundClient is not null)
+                {
+                    services.AddSingleton(_outboundClient);
+                    services.AddSingleton<IStartupFilter, OutboundCallStartupFilter>();
+                }
+            });
+        }
     }
 
-    [Fact]
-    public async Task UnavailableExporterEndpointDoesNotPreventHostStartupOrFlush()
+    private sealed class OutboundCallStartupFilter(HttpClient client) : IStartupFilter
     {
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) =>
+            application =>
             {
-                ["Application:Name"] = "Test.Service",
-                ["OpenTelemetry:Enabled"] = "true",
-                ["OpenTelemetry:OtlpEndpoint"] = "http://127.0.0.1:1",
-                ["OpenTelemetry:Protocol"] = "HttpProtobuf",
-                ["OpenTelemetry:ExporterTimeoutSeconds"] = "1"
-            })
-            .Build();
+                application.Use(async (context, nextMiddleware) =>
+                {
+                    if (context.Request.Path == "/__otel/client")
+                    {
+                        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+                        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+                        using var response = await client.GetAsync("/", timeout.Token);
+                        context.Response.StatusCode = (int)response.StatusCode;
+                        await context.Response.WriteAsync("client-called", timeout.Token);
+                        return;
+                    }
 
-        using var host = new HostBuilder()
-            .ConfigureServices((context, services) =>
-            {
-                services.AddServiceLoggingOptions(configuration, context.HostingEnvironment);
-                var options = services.AddOpenTelemetryOptions(configuration, context.HostingEnvironment.EnvironmentName);
-                services.AddServiceOpenTelemetry(options);
-            })
-            .Build();
+                    await nextMiddleware();
+                });
 
-        await host.StartAsync();
-
-        var tracerProvider = host.Services.GetRequiredService<TracerProvider>();
-        using var source = new ActivitySource(ServiceActivitySources.Default);
-        using (var activity = source.StartActivity("unavailable-exporter-test"))
-            Assert.NotNull(activity);
-
-        tracerProvider.ForceFlush(5000);
-        await host.StopAsync();
+                next(application);
+            };
     }
+
+    private sealed class InMemoryActivityProcessor : BaseProcessor<Activity>
+    {
+        private readonly ConcurrentQueue<RecordedSpan> _spans = new();
+
+        public IReadOnlyCollection<RecordedSpan> Spans => _spans.ToArray();
+
+        public override void OnEnd(Activity data)
+        {
+            _spans.Enqueue(new RecordedSpan(
+                data.Source.Name,
+                data.DisplayName,
+                data.Kind,
+                data.TraceId,
+                data.SpanId,
+                data.ParentSpanId,
+                data.TagObjects.Select(tag => $"{tag.Key}={tag.Value}").ToArray()));
+        }
+    }
+
+    private sealed record RecordedSpan(
+        string SourceName,
+        string DisplayName,
+        ActivityKind Kind,
+        ActivityTraceId TraceId,
+        ActivitySpanId SpanId,
+        ActivitySpanId ParentSpanId,
+        IReadOnlyList<string> Tags);
 
     private sealed class CollectingSink : ILogEventSink
     {
         public List<LogEvent> Events { get; } = [];
 
         public void Emit(LogEvent logEvent) => Events.Add(logEvent);
+    }
+
+    private sealed class TestHostEnvironment : IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = Environments.Production;
+        public string ApplicationName { get; set; } = "IntegrationTests";
+        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
+        public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } =
+            new Microsoft.Extensions.FileProviders.NullFileProvider();
     }
 }
