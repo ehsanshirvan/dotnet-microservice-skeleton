@@ -21,16 +21,18 @@ internal static class OpenTelemetryRegistration
                 .SetSampler(CreateSampler(options));
 
             if (options.AspNetCoreEnabled)
+            {
                 builder.AddAspNetCoreInstrumentation();
+                builder.AddSource("Microsoft.AspNetCore", "Microsoft.AspNetCore.Hosting");
+            }
 
             if (options.HttpClientEnabled)
+            {
                 builder.AddHttpClientInstrumentation();
+                builder.AddSource("System.Net.Http");
+            }
 
             builder.AddSource(options.ActivitySourceNames);
-            builder.AddSource(
-                "Microsoft.AspNetCore",
-                "Microsoft.AspNetCore.Hosting",
-                "System.Net.Http");
 
             foreach (var processor in serviceProvider.GetServices<BaseProcessor<Activity>>())
                 builder.AddProcessor(processor);
