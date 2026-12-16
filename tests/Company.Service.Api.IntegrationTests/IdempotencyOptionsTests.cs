@@ -16,6 +16,7 @@ public sealed class IdempotencyOptionsTests
     {
         var services = new ServiceCollection();
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Idempotency:Enabled"] = "false" }).Build();
+        services.AddSingleton<IConfiguration>(configuration);
         services.AddServiceIdempotency(configuration);
         using var provider = services.BuildServiceProvider();
         Assert.Null(provider.GetService<IIdempotencyOptions>());
@@ -45,6 +46,7 @@ public sealed class IdempotencyOptionsTests
             ["Idempotency:DistributedCacheKeysPrefix"] = "test-service:",
             ["Idempotency:DistributedLockTimeout"] = "00:00:05"
         }).Build();
+        services.AddSingleton<IConfiguration>(configuration);
         services.AddServiceIdempotency(configuration);
         using var provider = services.BuildServiceProvider();
         var options = Assert.IsType<IdempotencyOptions>(provider.GetRequiredService<IIdempotencyOptions>());
