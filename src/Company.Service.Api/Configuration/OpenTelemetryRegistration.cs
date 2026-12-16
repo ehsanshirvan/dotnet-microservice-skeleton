@@ -10,15 +10,15 @@ internal static class OpenTelemetryRegistration
 {
     internal static IServiceCollection AddServiceOpenTelemetry(this IServiceCollection services)
     {
-        services.AddSingleton<TracerProvider>(serviceProvider =>
+        services.ConfigureOpenTelemetryTracerProvider((serviceProvider, builder) =>
         {
             var options = serviceProvider.GetRequiredService<IOptions<OpenTelemetryOptions>>().Value;
             var identity = serviceProvider.GetRequiredService<IOptions<ServiceIdentityOptions>>().Value;
             var environment = serviceProvider.GetRequiredService<IHostEnvironment>();
 
-            var builder = Sdk.CreateTracerProviderBuilder()
-                .SetResourceBuilder(CreateResource(options, identity, environment))
-                .SetSampler(CreateSampler(options));
+            builder.SetResourceBuilder(CreateResource(options, identity, environment));
+            builder.SetSampler(CreateSampler(options));
+            builder.AddSource(options.ActivitySourceNames);
 
             if (options.AspNetCoreEnabled)
             {
@@ -32,15 +32,9 @@ internal static class OpenTelemetryRegistration
                 builder.AddSource("System.Net.Http");
             }
 
-            builder.AddSource(options.ActivitySourceNames);
-
             foreach (var processor in serviceProvider.GetServices<BaseProcessor<Activity>>())
                 builder.AddProcessor(processor);
-
-            return builder.Build();
         });
-
-        services.AddSingleton<IStartupFilter, OpenTelemetryStartupFilter>();
 
         return services;
     }
@@ -72,11 +66,3 @@ internal static class OpenTelemetryRegistration
         };
 }
 
-internal sealed class OpenTelemetryStartupFilter(IServiceProvider serviceProvider) : IStartupFilter
-{
-    public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next)
-    {
-        _ = serviceProvider.GetRequiredService<TracerProvider>();
-        return next;
-    }
-}
