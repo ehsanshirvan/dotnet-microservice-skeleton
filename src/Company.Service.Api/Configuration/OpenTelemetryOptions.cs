@@ -42,10 +42,8 @@ internal static class OpenTelemetryOptionsRegistration
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        var enabled = string.Equals(
-            configuration["OpenTelemetry:Enabled"],
-            bool.TrueString,
-            StringComparison.OrdinalIgnoreCase);
+        var enabled = bool.TryParse(configuration["OpenTelemetry:Enabled"], out var isEnabled)
+            && isEnabled;
 
         services.AddOptions<OpenTelemetryOptions>()
             .BindAtStartup(configuration.GetSection(OpenTelemetryOptions.SectionName))
