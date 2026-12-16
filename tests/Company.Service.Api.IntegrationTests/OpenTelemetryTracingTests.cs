@@ -51,7 +51,7 @@ public sealed class OpenTelemetryTracingTests
             ["OpenTelemetry:ServiceVersion"] = "3.2.1",
             ["OpenTelemetry:Environment"] = "Testing"
         });
-        using var factory = new TracingApplicationFactory();
+        using var factory = new TracingApplicationFactory(processor);
 
         using var parent = new Activity("external-parent")
             .SetIdFormat(ActivityIdFormat.W3C)
