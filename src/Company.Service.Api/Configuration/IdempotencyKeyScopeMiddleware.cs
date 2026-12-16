@@ -1,20 +1,22 @@
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
+using IdempotentAPI.Filters;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
 
 namespace Company.Service.Api.Configuration;
 
-public sealed class IdempotencyKeyScopeMiddleware(
-    RequestDelegate next,
-    IOptions<ServiceIdempotencyOptions> options)
+public sealed class IdempotencyKeyScopeMiddleware(RequestDelegate next, IOptions<ServiceIdempotencyOptions> options)
 {
     private readonly ServiceIdempotencyOptions _options = options.Value;
 
     public async Task InvokeAsync(HttpContext context)
     {
-        if (!_options.Enabled || !context.Request.Headers.TryGetValue(_options.HeaderKeyName, out var keys))
+        var idempotentAction = context.GetEndpoint()?.Metadata.GetMetadata<IdempotentAttribute>();
+        if (!_options.Enabled || idempotentAction is not { Enabled: true }
+            || (context.Request.Method != HttpMethods.Post && context.Request.Method != HttpMethods.Patch)
+            || !context.Request.Headers.TryGetValue(_options.HeaderKeyName, out var keys))
         {
             await next(context);
             return;
