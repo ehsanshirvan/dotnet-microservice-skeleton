@@ -144,7 +144,8 @@ public sealed class OpenTelemetryTracingTests
         var resource = OpenTelemetryRegistration.CreateResource(
             new OpenTelemetryOptions { ServiceVersion = "3.2.1", Environment = "" },
             new ServiceIdentityOptions { Name = "Canonical.Service" },
-            new TestHostEnvironment { EnvironmentName = Environments.Staging });
+            new TestHostEnvironment { EnvironmentName = Environments.Staging })
+            .Build();
 
         Assert.Equal(
             "Canonical.Service",
@@ -224,7 +225,7 @@ public sealed class OpenTelemetryTracingTests
         var options = services.GetRequiredService<IOptions<OpenTelemetryOptions>>().Value;
         var identity = services.GetRequiredService<IOptions<ServiceIdentityOptions>>().Value;
         var environment = services.GetRequiredService<IHostEnvironment>();
-        var resource = OpenTelemetryRegistration.CreateResource(options, identity, environment);
+        var resource = OpenTelemetryRegistration.CreateResource(options, identity, environment).Build();
 
         Assert.Equal(
             identity.Name,
