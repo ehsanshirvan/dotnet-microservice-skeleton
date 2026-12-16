@@ -7,7 +7,6 @@ using Company.Service.Infrastructure.Secrets;
 using Microsoft.Extensions.Options;
 using FluentValidation;
 using Serilog;
-using OpenTelemetry.Trace;
 
 Log.Logger = new LoggerConfiguration()
     .WriteTo.Console()
@@ -24,7 +23,6 @@ try
     if (openTelemetryEnabled)
     {
         builder.Services.AddServiceOpenTelemetry();
-        builder.Services.AddOpenTelemetry().WithTracing(_ => { });
     }
     builder.Host.UseSerilog((context, services, loggerConfiguration) =>
         loggerConfiguration.ConfigureSerilog(
