@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Company.Service.Api.Configuration;
 using Microsoft.AspNetCore.Http;
+using IdempotentAPI.Filters;
 using Microsoft.Extensions.Options;
 using Xunit;
 
@@ -30,8 +31,7 @@ public sealed class IdempotencyKeyScopeMiddlewareTests
     [Fact]
     public async Task RejectsIdempotencyKeyWithoutAuthenticatedSubject()
     {
-        var context = new DefaultHttpContext();
-        context.Request.Headers["Idempotency-Key"] = "client-key";
+        var context = CreateContextWithoutSubject();
         var middleware = new IdempotencyKeyScopeMiddleware(_ => Task.CompletedTask, Options.Create(new ServiceIdempotencyOptions { Enabled = true }));
         await middleware.InvokeAsync(context);
         Assert.Equal(StatusCodes.Status401Unauthorized, context.Response.StatusCode);
@@ -44,6 +44,22 @@ public sealed class IdempotencyKeyScopeMiddlewareTests
         context.Request.Path = path;
         context.Request.Headers["Idempotency-Key"] = "client-key";
         context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", subject)], "test"));
+        context.SetEndpoint(CreateIdempotentEndpoint());
         return context;
+
+    }
+
+    private static DefaultHttpContext CreateContextWithoutSubject()
+    {
+        var context = new DefaultHttpContext();
+        context.Request.Method = HttpMethods.Post;
+        context.Request.Path = "/api/v1/orders";
+        context.Headers["Idempotency-Key"] = "client-key";
+        context.SetEndpoint(CreateIdempotentEndpoint());
+        return context;
+    }
+
+    private static Endpoint CreateIdempotentEndpoint() =>
+        new(_ => Task.CompletedTask, new EndpointMetadataCollection(new IdempotentAttribute { Enabled = true }), "idempotent-test");
     }
 }
