@@ -121,6 +121,7 @@ All application-owned settings are bound once to the strongly typed `ServiceIdem
 | --- | --- | --- |
 | `Idempotency:Enabled` | Register idempotency services | `false` |
 | `Idempotency:HeaderKeyName` | Request key header | `Idempotency-Key` |
+| `Idempotency:TenantClaimType` | Optional authenticated tenant claim included in the key scope; when set, the claim is required | empty |
 | `Idempotency:RetentionPeriod` | Redis retention period | `2.00:00:00` |
 | `Idempotency:DistributedCacheKeysPrefix` | Service-specific Redis key prefix | `Company.Service.Api:Idempotency:` |
 | `Idempotency:DistributedLockTimeout` | Distributed lock acquisition timeout | `00:00:05` |
