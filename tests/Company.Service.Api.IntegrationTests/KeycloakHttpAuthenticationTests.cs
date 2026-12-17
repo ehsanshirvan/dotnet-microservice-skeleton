@@ -44,7 +44,8 @@ public sealed class KeycloakHttpAuthenticationTests
         using var factory = CreateFactory();
         using var client = factory.CreateClient();
 
-        var invalidSignatureKey = new RsaSecurityKey(RSA.Create(2048)) { KeyId = "untrusted-test-key" };
+        using var untrustedRsa = RSA.Create(2048);
+        var invalidSignatureKey = new RsaSecurityKey(untrustedRsa) { KeyId = "untrusted-test-key" };
         var cases = new[]
         {
             CreateToken(key: invalidSignatureKey),
@@ -89,7 +90,8 @@ public sealed class KeycloakHttpAuthenticationTests
         [
             new Claim("resource_access", """{"test-api":{"roles":["orders.read"]}}""")
         ]);
-        using var allowedResponse = await client.SendAsync(CreateRequest("/api/v1/test/keycloak/role", allowedToken));
+        using var allowedRequest = CreateRequest("/api/v1/test/keycloak/role", allowedToken);
+        using var allowedResponse = await client.SendAsync(allowedRequest);
         Assert.Equal(HttpStatusCode.OK, allowedResponse.StatusCode);
 
         var untrustedSources = new[]
@@ -102,7 +104,8 @@ public sealed class KeycloakHttpAuthenticationTests
         foreach (var claim in untrustedSources)
         {
             var token = CreateToken(extraClaims: [claim]);
-            using var response = await client.SendAsync(CreateRequest("/api/v1/test/keycloak/role", token));
+            using var request = CreateRequest("/api/v1/test/keycloak/role", token);
+            using var response = await client.SendAsync(request);
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         }
     }
