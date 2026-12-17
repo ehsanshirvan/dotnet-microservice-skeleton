@@ -180,11 +180,16 @@ Application-owned settings are strongly typed startup options. Bind application 
 
 The existing Logging, Application, Redis and inbound Rate Limiting configuration paths are unchanged. Invalid logging settings now fail startup rather than silently reverting to defaults. Redis remains optional and lazy; its connection is not opened by configuration validation. Oracle still accepts caller-supplied values; it does not bind appsettings itself.
 
-Run both the functional suite and the independent `Company.Service.ArchitectureTests` project:
+The solution test command runs both the API integration tests and `Company.Service.ArchitectureTests`, just as CI does. To run one matrix combination locally:
 
 ```sh
 dotnet test Company.Service.sln -c Release -p:SkeletonTargetFramework=net10.0 -p:EnableCqrs=false
-dotnet test tests/Company.Service.ArchitectureTests -c Release -p:SkeletonTargetFramework=net10.0
+```
+
+To rerun only the architecture tests for that same combination:
+
+```sh
+dotnet test tests/Company.Service.ArchitectureTests -c Release -p:SkeletonTargetFramework=net10.0 -p:EnableCqrs=false
 ```
 
 The public skeleton GitHub Actions matrix builds and tests both suites for .NET 8, 10 and 11 with CQRS off/on. It is not the eventual GitLab/Bitbucket deployment flow. Check failures stop the corresponding CI job; making those checks required for merge is a separate repository-settings policy.
