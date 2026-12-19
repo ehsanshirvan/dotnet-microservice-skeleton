@@ -24,7 +24,7 @@ PR review checks ownership and leakage across boundaries, not just project refer
 
 The API configures Serilog at the composition root. Application code should depend only on the built-in `Microsoft.Extensions.Logging.ILogger<T>` abstraction; Domain has no logging dependency.
 
-Daily rolling files are written under `src/Company.Service.Api/Logs` by default. Each file contains newline-delimited JSON (one complete JSON event per line), suitable for Filebeat ingestion:
+Daily rolling JSON files are written under `src/Company.Service.Api/Logs/Json` by default. The configured `Logging:Directory` remains the base log directory; JSON sinks always write into its `Json` child directory. This deliberately keeps the JSON stream separate from legacy text files that may already exist in the base directory, without deleting or modifying those files. Configure Filebeat/Logstash to watch `<Logging:Directory>/Json/*.log` (or the corresponding absolute path). Each file contains newline-delimited JSON (one complete JSON event per line):
 
 - `application-.log`: non-request application events below Error.
 - `requests-.log`: HTTP request summary events produced by Serilog request logging middleware.
