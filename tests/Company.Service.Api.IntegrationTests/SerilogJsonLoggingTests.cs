@@ -10,6 +10,7 @@ namespace Company.Service.Api.IntegrationTests;
 public sealed class SerilogJsonLoggingTests
 {
     private const string RequestLoggingSourceContext = "Serilog.AspNetCore.RequestLoggingMiddleware";
+    private const string JsonDirectoryName = "Json";
 
     [Fact]
     public void WritesOneValidJsonEventPerLineToEachExistingCategoryFile()
@@ -68,6 +69,56 @@ public sealed class SerilogJsonLoggingTests
                 Assert.True(document.RootElement.TryGetProperty("MessageTemplate", out _));
                 Assert.True(document.RootElement.TryGetProperty("RenderedMessage", out _));
             }
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void KeepsSameDayLegacyTextFilesUntouchedAndWritesJsonToSeparateDirectory()
+    {
+        var directory = CreateTemporaryDirectory();
+        var date = DateTime.Today.ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture);
+        var legacyContents = new Dictionary<string, string>
+        {
+            [$"application-{date}.log"] = "legacy application text event",
+            [$"requests-{date}.log"] = "legacy request text event",
+            [$"errors-{date}.log"] = "legacy error text event"
+        };
+
+        try
+        {
+            foreach (var (fileName, contents) in legacyContents)
+            {
+                File.WriteAllText(Path.Combine(directory, fileName), contents);
+            }
+
+            using (var logger = CreateLogger(directory))
+            {
+                logger.ForContext("SourceContext", "Company.Service.Worker").Information("New application JSON event");
+                logger.ForContext("SourceContext", RequestLoggingSourceContext).Information("New request JSON event");
+                logger.ForContext("SourceContext", "Company.Service.Worker").Error("New error JSON event");
+            }
+
+            foreach (var (fileName, contents) in legacyContents)
+            {
+                Assert.Equal(contents, File.ReadAllText(Path.Combine(directory, fileName)));
+            }
+
+            var jsonDirectory = Path.Combine(directory, JsonDirectoryName);
+            Assert.Single(ReadLogLines(directory, "application-*.log"));
+            Assert.Single(ReadLogLines(directory, "requests-*.log"));
+            Assert.Single(ReadLogLines(directory, "errors-*.log"));
+
+            foreach (var line in ReadLogLines(directory, "*.log"))
+            {
+                using var document = JsonDocument.Parse(line);
+                Assert.True(document.RootElement.TryGetProperty("RenderedMessage", out _));
+            }
+
+            Assert.Equal(3, Directory.GetFiles(jsonDirectory, "*.log").Length);
         }
         finally
         {
@@ -141,12 +192,13 @@ public sealed class SerilogJsonLoggingTests
                 RetainedFileCountLimit = retentionLimit
             };
 
-            // Seed eight older daily files. Opening today's rolling file should
-            // enforce the configured limit across the existing file set.
+            // Retention applies to JSON files in the dedicated directory, not legacy files in the base directory.
+            var jsonDirectory = Path.Combine(directory, JsonDirectoryName);
+            Directory.CreateDirectory(jsonDirectory);
             for (var daysAgo = 1; daysAgo <= 8; daysAgo++)
             {
                 var date = DateTime.Today.AddDays(-daysAgo).ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture);
-                File.WriteAllText(Path.Combine(directory, $"application-{date}.log"), "legacy event");
+                File.WriteAllText(Path.Combine(jsonDirectory, $"application-{date}.log"), "{\"Message\":\"old event\"}");
             }
 
             using (var logger = new LoggerConfiguration()
@@ -159,7 +211,7 @@ public sealed class SerilogJsonLoggingTests
                 logger.Information("Rolling file verification");
             }
 
-            var files = Directory.GetFiles(directory, "application-*.log");
+            var files = Directory.GetFiles(jsonDirectory, "application-*.log");
             Assert.Equal(retentionLimit, files.Length);
 
             var currentFile = Assert.Single(files.Where(path =>
@@ -184,7 +236,7 @@ public sealed class SerilogJsonLoggingTests
             .CreateLogger();
 
     private static string[] ReadLogLines(string directory, string pattern) =>
-        Directory.GetFiles(directory, pattern)
+        Directory.GetFiles(Path.Combine(directory, JsonDirectoryName), pattern)
             .SelectMany(File.ReadAllLines)
             .ToArray();
 
