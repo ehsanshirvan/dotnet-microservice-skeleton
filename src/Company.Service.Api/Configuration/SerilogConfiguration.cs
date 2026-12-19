@@ -1,5 +1,6 @@
 using Serilog;
 using Serilog.Events;
+using Serilog.Formatting.Json;
 
 namespace Company.Service.Api.Configuration;
 
@@ -20,38 +21,43 @@ internal static class SerilogConfiguration
 
         var outputTemplate = GetOutputTemplate(tracingEnabled);
 
-        return loggerConfiguration
+        loggerConfiguration
             .MinimumLevel.Is(logging.MinimumLevel)
             .Enrich.FromLogContext()
-            .Enrich.WithProperty(
-                "Application",
-                application.Name)
+            .Enrich.WithProperty("Application", application.Name);
+
+        if (tracingEnabled)
+        {
+            loggerConfiguration.Enrich.With<ActivityTraceEnricher>();
+        }
+
+        return loggerConfiguration
             .WriteTo.Console(outputTemplate: outputTemplate)
             .WriteTo.Logger(sink => sink
                 .Filter.ByExcluding(IsRequestLog)
                 .Filter.ByExcluding(IsErrorLog)
                 .WriteTo.File(
+                    new JsonFormatter(renderMessage: true),
                     Path.Combine(logDirectory, "application-.log"),
                     rollingInterval: RollingInterval.Day,
                     retainedFileCountLimit: logging.RetainedFileCountLimit,
-                    shared: true,
-                    outputTemplate: outputTemplate))
+                    shared: true))
             .WriteTo.Logger(sink => sink
                 .Filter.ByIncludingOnly(IsRequestLog)
                 .WriteTo.File(
+                    new JsonFormatter(renderMessage: true),
                     Path.Combine(logDirectory, "requests-.log"),
                     rollingInterval: RollingInterval.Day,
                     retainedFileCountLimit: logging.RetainedFileCountLimit,
-                    shared: true,
-                    outputTemplate: outputTemplate))
+                    shared: true))
             .WriteTo.Logger(sink => sink
                 .Filter.ByIncludingOnly(IsErrorLog)
                 .WriteTo.File(
+                    new JsonFormatter(renderMessage: true),
                     Path.Combine(logDirectory, "errors-.log"),
                     rollingInterval: RollingInterval.Day,
                     retainedFileCountLimit: logging.RetainedFileCountLimit,
-                    shared: true,
-                    outputTemplate: outputTemplate));
+                    shared: true));
     }
 
     internal static string GetOutputTemplate(bool tracingEnabled) => tracingEnabled

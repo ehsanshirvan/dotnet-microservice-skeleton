@@ -24,13 +24,13 @@ PR review checks ownership and leakage across boundaries, not just project refer
 
 The API configures Serilog at the composition root. Application code should depend only on the built-in `Microsoft.Extensions.Logging.ILogger<T>` abstraction; Domain has no logging dependency.
 
-Daily rolling files are written under `src/Company.Service.Api/Logs` by default:
+Daily rolling files are written under `src/Company.Service.Api/Logs` by default. Each file contains newline-delimited JSON (one complete JSON event per line), suitable for Filebeat ingestion:
 
 - `application-.log`: non-request application events below Error.
 - `requests-.log`: HTTP request summary events produced by Serilog request logging middleware.
 - `errors-.log`: Error and Fatal events, including exceptions.
 
-Console output receives all events at or above the configured minimum level. File retention defaults to 30 daily files. Configure the minimum level, log directory, and retention through the `Logging` section in `appsettings.json`. The `Logs/` directory is excluded from source control.
+The JSON event includes `Timestamp`, `Level`, `MessageTemplate`, `RenderedMessage`, optional `Exception`, and a `Properties` object containing structured event properties such as `Application`, `SourceContext`, and (when tracing is enabled) `TraceId` and `SpanId`. Console output remains in its existing text format and receives all events at or above the configured minimum level. File retention defaults to 30 daily files. Configure the minimum level, log directory, and retention through the `Logging` section in `appsettings.json`. The `Logs/` directory is excluded from source control.
 
 Do not write passwords, access tokens, secrets, or sensitive request/response payloads to logs. Request logging records method, path, status code, and elapsed time; it does not capture request or response bodies.
 
