@@ -28,7 +28,7 @@ internal static class SerilogConfiguration
 
         if (tracingEnabled)
         {
-            loggerConfiguration.Enrich.With<ActivityTraceEnricher>();
+            loggerConfiguration.Enrich.With(new ActivityTraceEnricher());
         }
 
         return loggerConfiguration
