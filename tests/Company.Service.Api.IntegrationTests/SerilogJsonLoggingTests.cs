@@ -161,7 +161,7 @@ public sealed class SerilogJsonLoggingTests
         }
     }
 
-    private static Serilog.ILogger CreateLogger(string directory, bool tracingEnabled = false) =>
+    private static Serilog.Core.Logger CreateLogger(string directory, bool tracingEnabled = false) =>
         new LoggerConfiguration()
             .ConfigureSerilog(
                 new ServiceLoggingOptions { Directory = directory, RetainedFileCountLimit = 7 },
