@@ -36,7 +36,7 @@ Do not write passwords, access tokens, secrets, or sensitive request/response pa
 
 ## Optional distributed tracing
 
-OpenTelemetry distributed tracing is disabled by default. When enabled, the API records ASP.NET Core server spans, HttpClient client spans, and application spans from the configured Activity sources. This PR provides instrumentation and W3C Trace Context propagation only: it does not export spans, require a collector endpoint, or send telemetry to an external destination. Metrics and Logs export are out of scope. The existing Serilog sinks remain unchanged; when tracing is enabled, Serilog's native `TraceId` and `SpanId` fields are included in console and file output.
+OpenTelemetry distributed tracing is disabled by default. When enabled, the API records ASP.NET Core server spans, HttpClient client spans, and application spans from the configured Activity sources. This PR provides instrumentation and W3C Trace Context propagation only: it does not export spans, require a collector endpoint, or send telemetry to an external destination. Metrics and Logs export are out of scope. The existing destinations remain Console and the three daily rolling files. Console keeps its existing text template (including the trace/span display when tracing is enabled); file events use JSON and carry `TraceId` and `SpanId` as structured properties.
 
 The resource uses the canonical `Application:Name` value as `service.name`, `OpenTelemetry:ServiceVersion` as `service.version`, and `OpenTelemetry:Environment` as `deployment.environment.name`. If Environment is empty, the host environment name is used.
 
