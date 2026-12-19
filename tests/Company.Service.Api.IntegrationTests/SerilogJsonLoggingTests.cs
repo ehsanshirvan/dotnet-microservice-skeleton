@@ -52,7 +52,7 @@ public sealed class SerilogJsonLoggingTests
             Assert.Equal("Application event 17", applicationJson.RootElement.GetProperty("RenderedMessage").GetString());
             Assert.Equal("Company.Service.Worker", GetProperty(applicationJson.RootElement, "SourceContext"));
             Assert.Equal("Test.Service", GetProperty(applicationJson.RootElement, "Application"));
-            Assert.Equal("HTTP GET 200", requestJson.RootElement.GetProperty("RenderedMessage").GetString());
+            Assert.Equal("HTTP \\"GET\\" 200", requestJson.RootElement.GetProperty("RenderedMessage").GetString());
             Assert.Equal(RequestLoggingSourceContext, GetProperty(requestJson.RootElement, "SourceContext"));
             Assert.Contains("Synthetic failure for JSON serialization.", errorJson.RootElement.GetProperty("Exception").GetString());
             Assert.Contains(nameof(InvalidOperationException), errorJson.RootElement.GetProperty("Exception").GetString());
