@@ -125,7 +125,7 @@ public sealed class SerilogJsonLoggingTests
     }
 
     [Fact]
-    public void RetainsDailyRollingAndConfiguredRetentionDefaults()
+    public void AppliesConfiguredRetentionLimitToExistingDailyFiles()
     {
         var defaults = new ServiceLoggingOptions();
         Assert.Equal("Logs", defaults.Directory);
@@ -134,11 +134,21 @@ public sealed class SerilogJsonLoggingTests
         var directory = CreateTemporaryDirectory();
         try
         {
+            const int retentionLimit = 7;
             var configured = new ServiceLoggingOptions
             {
                 Directory = directory,
-                RetainedFileCountLimit = 7
+                RetainedFileCountLimit = retentionLimit
             };
+
+            // Seed eight older daily files. Opening today's rolling file should
+            // enforce the configured limit across the existing file set.
+            for (var daysAgo = 1; daysAgo <= 8; daysAgo++)
+            {
+                var date = DateTime.Today.AddDays(-daysAgo).ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture);
+                File.WriteAllText(Path.Combine(directory, $"application-{date}.log"), "legacy event");
+            }
+
             using (var logger = new LoggerConfiguration()
                 .ConfigureSerilog(
                     configured,
@@ -149,11 +159,14 @@ public sealed class SerilogJsonLoggingTests
                 logger.Information("Rolling file verification");
             }
 
-            var file = Path.GetFileName(Assert.Single(Directory.GetFiles(directory, "application-*.log")));
-            Assert.StartsWith("application-", file, StringComparison.Ordinal);
-            Assert.EndsWith(".log", file, StringComparison.Ordinal);
-            Assert.Equal(8, Path.GetFileNameWithoutExtension(file).Length - "application-".Length);
-            Assert.Equal(7, configured.RetainedFileCountLimit);
+            var files = Directory.GetFiles(directory, "application-*.log");
+            Assert.Equal(retentionLimit, files.Length);
+
+            var currentFile = Assert.Single(files.Where(path =>
+                Path.GetFileName(path).Contains(DateTime.Today.ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal)));
+            Assert.EndsWith(".log", currentFile, StringComparison.Ordinal);
+            Assert.DoesNotContain(files, path =>
+                Path.GetFileName(path).Contains(DateTime.Today.AddDays(-8).ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal));
         }
         finally
         {
