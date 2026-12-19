@@ -19,6 +19,8 @@ internal static class SerilogConfiguration
             ? logging.Directory
             : Path.Combine(environment.ContentRootPath, logging.Directory);
 
+        // Keep structured JSON files separate from any legacy text logs in the base directory.
+        var jsonLogDirectory = Path.Combine(logDirectory, "Json");
         var outputTemplate = GetOutputTemplate(tracingEnabled);
 
         loggerConfiguration
@@ -38,7 +40,7 @@ internal static class SerilogConfiguration
                 .Filter.ByExcluding(IsErrorLog)
                 .WriteTo.File(
                     new JsonFormatter(renderMessage: true),
-                    Path.Combine(logDirectory, "application-.log"),
+                    Path.Combine(jsonLogDirectory, "application-.log"),
                     rollingInterval: RollingInterval.Day,
                     retainedFileCountLimit: logging.RetainedFileCountLimit,
                     shared: true))
@@ -46,7 +48,7 @@ internal static class SerilogConfiguration
                 .Filter.ByIncludingOnly(IsRequestLog)
                 .WriteTo.File(
                     new JsonFormatter(renderMessage: true),
-                    Path.Combine(logDirectory, "requests-.log"),
+                    Path.Combine(jsonLogDirectory, "requests-.log"),
                     rollingInterval: RollingInterval.Day,
                     retainedFileCountLimit: logging.RetainedFileCountLimit,
                     shared: true))
@@ -54,7 +56,7 @@ internal static class SerilogConfiguration
                 .Filter.ByIncludingOnly(IsErrorLog)
                 .WriteTo.File(
                     new JsonFormatter(renderMessage: true),
-                    Path.Combine(logDirectory, "errors-.log"),
+                    Path.Combine(jsonLogDirectory, "errors-.log"),
                     rollingInterval: RollingInterval.Day,
                     retainedFileCountLimit: logging.RetainedFileCountLimit,
                     shared: true));
