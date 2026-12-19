@@ -33,6 +33,7 @@ try
 
     builder.Services.AddExternalServices(builder.Configuration, typeof(ExternalServiceAttribute).Assembly);
     builder.Services.AddServiceRedisCache(builder.Configuration);
+    builder.Services.AddServiceIdempotency(builder.Configuration);
     builder.Services.AddHealthChecks();
     builder.Services.AddServiceRateLimiting(builder.Configuration);
     builder.Services.AddKeycloakOptions(builder.Configuration);
@@ -58,6 +59,7 @@ try
     app.UseSerilogRequestLogging();
     app.UseRouting();
     app.UseAuthentication();
+    app.UseMiddleware<IdempotencyKeyScopeMiddleware>();
     app.UseRateLimiter();
     app.UseAuthorization();
     app.MapServiceHealthChecks();
