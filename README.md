@@ -24,19 +24,19 @@ PR review checks ownership and leakage across boundaries, not just project refer
 
 The API configures Serilog at the composition root. Application code should depend only on the built-in `Microsoft.Extensions.Logging.ILogger<T>` abstraction; Domain has no logging dependency.
 
-Daily rolling files are written under `src/Company.Service.Api/Logs` by default:
+Daily rolling JSON files are written under `src/Company.Service.Api/Logs/Json` by default. The configured `Logging:Directory` remains the base log directory; JSON sinks always write into its `Json` child directory. This deliberately keeps the JSON stream separate from legacy text files that may already exist in the base directory, without deleting or modifying those files. Configure Filebeat/Logstash to watch `<Logging:Directory>/Json/*.log` (or the corresponding absolute path). Each file contains newline-delimited JSON (one complete JSON event per line):
 
 - `application-.log`: non-request application events below Error.
 - `requests-.log`: HTTP request summary events produced by Serilog request logging middleware.
 - `errors-.log`: Error and Fatal events, including exceptions.
 
-Console output receives all events at or above the configured minimum level. File retention defaults to 30 daily files. Configure the minimum level, log directory, and retention through the `Logging` section in `appsettings.json`. The `Logs/` directory is excluded from source control.
+The JSON event includes `Timestamp`, `Level`, `MessageTemplate`, `RenderedMessage`, optional `Exception`, and a `Properties` object containing structured event properties such as `Application`, `SourceContext`, and (when tracing is enabled) `TraceId` and `SpanId`. Console output remains in its existing text format and receives all events at or above the configured minimum level. File retention defaults to 30 daily files. Configure the minimum level, log directory, and retention through the `Logging` section in `appsettings.json`. The `Logs/` directory is excluded from source control.
 
 Do not write passwords, access tokens, secrets, or sensitive request/response payloads to logs. Request logging records method, path, status code, and elapsed time; it does not capture request or response bodies.
 
 ## Optional distributed tracing
 
-OpenTelemetry distributed tracing is disabled by default. When enabled, the API records ASP.NET Core server spans, HttpClient client spans, and application spans from the configured Activity sources. This PR provides instrumentation and W3C Trace Context propagation only: it does not export spans, require a collector endpoint, or send telemetry to an external destination. Metrics and Logs export are out of scope. The existing Serilog sinks remain unchanged; when tracing is enabled, Serilog's native `TraceId` and `SpanId` fields are included in console and file output.
+OpenTelemetry distributed tracing is disabled by default. When enabled, the API records ASP.NET Core server spans, HttpClient client spans, and application spans from the configured Activity sources. This PR provides instrumentation and W3C Trace Context propagation only: it does not export spans, require a collector endpoint, or send telemetry to an external destination. Metrics and Logs export are out of scope. The existing destinations remain Console and the three daily rolling files. Console keeps its existing text template (including the trace/span display when tracing is enabled); file events use JSON and carry `TraceId` and `SpanId` as structured properties.
 
 The resource uses the canonical `Application:Name` value as `service.name`, `OpenTelemetry:ServiceVersion` as `service.version`, and `OpenTelemetry:Environment` as `deployment.environment.name`. If Environment is empty, the host environment name is used.
 
