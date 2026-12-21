@@ -32,6 +32,9 @@
     <PackageReference Include="Autofac.Extensions.DependencyInjection" Version="11.0.2" />
     <PackageReference Include="AutoMapper" Version="17.0.0" />
     <PackageReference Include="FluentValidation.DependencyInjectionExtensions" Version="12.2.0" />
+    <PackageReference Include="IdempotentAPI" Version="2.6.0" />
+    <PackageReference Include="IdempotentAPI.Cache.DistributedCache" Version="2.2.0" />
+    <PackageReference Include="IdempotentAPI.DistributedAccessLock.RedLockNet" Version="2.1.0" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="$(JwtBearerVersion)" />
     <PackageReference Include="Microsoft.Bcl.Cryptography" Version="$(BclCryptographyVersion)" Condition="'$(BclCryptographyVersion)' != ''" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.NewtonsoftJson" Version="$(MvcNewtonsoftJsonVersion)" />
